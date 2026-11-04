@@ -2,7 +2,7 @@ name: CMake CI
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, feature/**, features/**]
     paths-ignore:
       - "**/*.md"
       - ".vscode/**"
@@ -35,23 +35,14 @@ jobs:
       # From the logs, it looks like the needed cache is a little over 8GB. jhrg 4/1/26
       CCACHE_MAXSIZE: 10G
       CCACHE_COMPRESS: "true"
+      CMAKE_PRESET: ci
+      # CMAKE_PRESET: release
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: "Checkout repository"
+        uses: actions/checkout@v7
 
-      - name: Create ccache directory
-        run: mkdir -p "$CCACHE_DIR"
-
-      - name: Restore ccache
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ runner.os }}-${{ runner.arch }}-ccache-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '.github/workflows/cmake.yml') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-ccache-
-
-      - name: Install Linux dependencies
+      - name: "Install Linux dependencies"
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -64,7 +55,7 @@ jobs:
             libfl-dev \
             ccache
 
-      - name: Install macOS dependencies
+      - name: "Install macOS dependencies"
         if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -76,7 +67,34 @@ jobs:
             flex \
             autoconf
 
-      - name: Configure macOS build environment
+      - name: "Create ccache directory"
+        run: mkdir -p "$CCACHE_DIR"
+
+      - name: "Restore ccache"
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cmake-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '.github/workflows/cmake.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cmake-
+
+      - name: "Setup ccache"
+        run: |
+          ccache --zero-stats || true
+          ccache --max-size "$CCACHE_MAXSIZE" || true
+
+      - name: "Setup ccache"
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          echo "/usr/lib/ccache" >> "$GITHUB_PATH"
+
+      - name: "Setup ccache"
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          BREW_PREFIX="$(brew --prefix)"
+          echo "$BREW_PREFIX/opt/ccache/libexec" >> "$GITHUB_PATH"
+
+      - name: "Configure macOS build environment"
         if: runner.os == 'macOS'
         run: |
           BREW_PREFIX="$(brew --prefix)"
@@ -84,7 +102,16 @@ jobs:
           echo "$BREW_PREFIX/opt/flex/bin" >> "$GITHUB_PATH"
           echo "CMAKE_PREFIX_PATH=$BREW_PREFIX" >> "$GITHUB_ENV"
 
-      - name: Determine parallelism
+      - name: "Information"
+        run: |
+          which bison
+          bison --version
+          which flex
+          flex --version
+          which ccache
+          ccache --version
+
+      - name: "Determine parallelism"
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
             echo "BUILD_JOBS=$(sysctl -n hw.logicalcpu)" >> "$GITHUB_ENV"
@@ -92,20 +119,40 @@ jobs:
             echo "BUILD_JOBS=$(nproc)" >> "$GITHUB_ENV"
           fi
 
-      - name: Configure (CMake preset)
+      - name: "Configure (CMake preset)"
         run: |
-          ccache --zero-stats || true
-          ccache --max-size "$CCACHE_MAXSIZE" || true
-          cmake --preset ci
+          cmake --preset $CMAKE_PRESET -DCMAKE_INSTALL_PREFIX="$PWD/build/$CMAKE_PRESET-install"
 
-      - name: Build
+      - name: "Build"
         run: |
-          cmake --build --preset ci --parallel "$BUILD_JOBS"
+          cmake --build --preset $CMAKE_PRESET --parallel "$BUILD_JOBS"
 
-      - name: Run tests (if applicable)
+      - name: "Install"
+        if: ${{ runner.os == 'Linux' || runner.os == 'macOS' }}
         run: |
-          ctest --preset ci --output-on-failure --parallel "$BUILD_JOBS"
+          cmake --install build/$CMAKE_PRESET --prefix ${PWD}/build/$CMAKE_PRESET-install
 
-      - name: Show ccache stats
+      - name: "Install Info"
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          ls -laF ${PWD}/build/$CMAKE_PRESET-install/lib
+          readelf -d ${PWD}/build/$CMAKE_PRESET-install/lib/libdap.so | grep SONAME
+          readelf -d ${PWD}/build/$CMAKE_PRESET-install/lib/libdapclient.so | grep SONAME
+          readelf -d ${PWD}/build/$CMAKE_PRESET-install/lib/libdapserver.so | grep SONAME
+
+      - name: "Install Info"
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          ls -laF ${PWD}/build/$CMAKE_PRESET-install/lib
+          otool -L ${PWD}/build/$CMAKE_PRESET-install/lib/libdap.dylib
+          otool -L ${PWD}/build/$CMAKE_PRESET-install/lib/libdapclient.dylib
+          otool -L ${PWD}/build/$CMAKE_PRESET-install/lib/libdapserver.dylib
+
+      - name: "Run tests (if applicable)"
+        timeout-minutes: 5
+        run: |
+          ctest --preset $CMAKE_PRESET --output-on-failure --parallel "$BUILD_JOBS"
+
+      - name: "Show ccache stats"
         if: always()
         run: ccache --show-stats || true
