@@ -28,6 +28,7 @@
 #include <cppunit/extensions/HelperMacros.h>
 #include <cppunit/extensions/TestFactoryRegistry.h>
 
+#include <memory>
 #include <sstream>
 #include <string>
 
@@ -163,6 +164,8 @@ public:
     CPPUNIT_TEST(test_copy_ctor_group_d4dim_complex);
     CPPUNIT_TEST(test_copy_ctor_group_d4dim_complex_2);
     CPPUNIT_TEST(test_copy_ctor_group_d4dim_complex_3);
+    CPPUNIT_TEST(test_copy_ctor_flags);
+    CPPUNIT_TEST(test_assignment_flags);
 
     CPPUNIT_TEST_SUITE_END();
 
@@ -239,6 +242,29 @@ public:
         CPPUNIT_ASSERT(dmr_src == dmr_dest);
 
         DBG(cerr << __func__ << "() - END" << endl);
+    }
+
+    // m_duplicate() must copy the direct-IO and UTF-8 encoding flags.
+    void test_copy_ctor_flags() {
+        unique_ptr<DMR> dmr(build_dmr("test.1", "test.1.das"));
+        dmr->set_global_dio_flag(true);
+        dmr->set_utf8_xml_encoding(true);
+
+        DMR dmr_2(*dmr);
+        CPPUNIT_ASSERT(dmr_2.get_global_dio_flag());
+        CPPUNIT_ASSERT(dmr_2.get_utf8_xml_encoding());
+    }
+
+    void test_assignment_flags() {
+        unique_ptr<DMR> dmr(build_dmr("test.1", "test.1.das"));
+        dmr->set_global_dio_flag(true);
+        dmr->set_utf8_xml_encoding(true);
+
+        unique_ptr<DMR> dmr_2(build_dmr("test.1", "test.1.das"));
+        CPPUNIT_ASSERT(!dmr_2->get_global_dio_flag());
+        *dmr_2 = *dmr;
+        CPPUNIT_ASSERT(dmr_2->get_global_dio_flag());
+        CPPUNIT_ASSERT(dmr_2->get_utf8_xml_encoding());
     }
 
     // This tests if using the copy still works after the original is deleted
