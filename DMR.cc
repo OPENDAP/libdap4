@@ -61,7 +61,7 @@ void DMR::m_duplicate(const DMR &dmr) {
 
     // d_root is built lazily by root(), so the source may not have one yet. In that
     // case leave this DMR without one too; root() will make it when it is needed.
- 
+
     std::unique_ptr<D4Group> new_root;
     if (dmr.d_root) {
         // Deep copy, using ptr_duplicate()

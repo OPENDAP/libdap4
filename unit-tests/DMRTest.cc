@@ -330,7 +330,6 @@ public:
         CPPUNIT_ASSERT(dest->name() == dest_name);
     }
 
-
     // A DMR builds its root group lazily, so copying one whose root() has never
     // been called must not dereference a null d_root.
     void test_copy_ctor_no_root() {
