@@ -79,6 +79,10 @@ void DMR::m_duplicate(const DMR &dmr) {
 
     d_use_dap4_checksums = dmr.d_use_dap4_checksums;
 
+    global_dio_flag = dmr.global_dio_flag;
+
+    utf8_xml_encoding = dmr.utf8_xml_encoding;
+
     // Deep copy, using ptr_duplicate()
     // d_root can only be a D4Group, so the thing returned by ptr_duplicate() must be a D4Group.
     d_root = static_cast<D4Group *>(dmr.d_root->ptr_duplicate());
