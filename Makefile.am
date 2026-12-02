@@ -63,18 +63,18 @@ libparsers_la-lex.Error.lo: AM_CXXFLAGS += -Wno-sign-compare
 
 libdap_la_SOURCES = $(DAP_SRC) $(GNU_SRC)  $(DAP4_ONLY_SRC)
 
-libdap_la_LDFLAGS = -version-info $(LIBDAP_VERSION)
+libdap_la_LDFLAGS = -version-info $(LIBDAP_VERSION) $(DAPLIB_MAC_LDFLAGS)
 libdap_la_CPPFLAGS = $(AM_CPPFLAGS)
 libdap_la_LIBADD = $(XML2_LIBS) $(PTHREAD_LIBS) gl/libgnu.la d4_ce/libd4_ce_parser.la \
 d4_function/libd4_function_parser.la libparsers.la $(CRYPTO_LIBS)
 
 libdapclient_la_SOURCES = $(CLIENT_SRC) $(DAP4_CLIENT_HDR)
-libdapclient_la_LDFLAGS = -version-info $(CLIENTLIB_VERSION)
+libdapclient_la_LDFLAGS = -version-info $(CLIENTLIB_VERSION) $(CLIENTLIB_MAC_LDFLAGS)
 libdapclient_la_CPPFLAGS = $(AM_CPPFLAGS) $(CURL_CFLAGS) -I$(top_srcdir)/http_dap
 libdapclient_la_LIBADD = $(CURL_LIBS) libdap.la http_dap/libhttp_dap.la $(PTHREAD_LIBS)
 
 libdapserver_la_SOURCES = $(SERVER_SRC)
-libdapserver_la_LDFLAGS = -version-info $(SERVERLIB_VERSION)
+libdapserver_la_LDFLAGS = -version-info $(SERVERLIB_VERSION) $(SERVERLIB_MAC_LDFLAGS)
 libdapserver_la_LIBADD = libdap.la $(UUID_LIBS)
 
 pkginclude_HEADERS = $(DAP_HDR) $(GNU_HDR) $(CLIENT_HDR) $(SERVER_HDR) $(DAP4_ONLY_HDR) $(DAP4_CLIENT_HDR)
