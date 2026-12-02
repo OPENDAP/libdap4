@@ -291,11 +291,11 @@ public:
     }
 
     // Assigning onto a DMR that already has a root group must replace (and free)
-    // that group. Run under valgrind or ASan to check the old root is not leaked.
+    // that group.
     void test_assignment_replaces_root() {
         DMR *src = build_dmr("test.1", "test.1.das");
         DMR *dest = build_dmr("fnoc1.nc.dds", "fnoc1.nc.das");
-        D4Group *dest_old_root = dest->root();
+        const D4Group *dest_old_root = dest->root();
         CPPUNIT_ASSERT(dest_old_root != nullptr);
 
         *dest = *src;
@@ -303,12 +303,12 @@ public:
 
         XMLWriter xml;
         src->print_dap4(xml);
-        string dmr_src = string(xml.get_doc());
+        auto dmr_src = string(xml.get_doc());
         delete src;
 
         XMLWriter xml2;
         dest->print_dap4(xml2);
-        string dmr_dest = string(xml2.get_doc());
+        auto dmr_dest = string(xml2.get_doc());
         delete dest;
 
         CPPUNIT_ASSERT(dmr_src == dmr_dest);
