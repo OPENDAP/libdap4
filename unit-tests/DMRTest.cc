@@ -67,6 +67,24 @@ using namespace CppUnit;
 using namespace std;
 using namespace libdap;
 
+// A root group whose copy always fails; used to check that a failed DMR copy
+// leaves the target DMR unchanged and leaks nothing.
+class ThrowingGroup : public D4Group {
+public:
+    explicit ThrowingGroup(const string &name) : D4Group(name) {}
+    BaseType *ptr_duplicate() override { throw InternalErr(__FILE__, __LINE__, "ThrowingGroup copy"); }
+};
+
+// A factory whose groups are ThrowingGroups, so DMR::root() makes one.
+class ThrowingGroupFactory : public D4BaseTypeFactory {
+public:
+    BaseType *NewVariable(Type t, const string &name) const override {
+        if (t == dods_group_c)
+            return new ThrowingGroup(name);
+        return D4BaseTypeFactory::NewVariable(t, name);
+    }
+};
+
 class DMRTest : public TestFixture {
 private:
 public:
@@ -167,6 +185,7 @@ public:
     CPPUNIT_TEST(test_copy_ctor_flags);
     CPPUNIT_TEST(test_assignment_flags);
     CPPUNIT_TEST(test_assignment_replaces_root);
+    CPPUNIT_TEST(test_assignment_failed_copy);
     CPPUNIT_TEST(test_copy_ctor_no_root);
     CPPUNIT_TEST(test_assignment_no_root);
     CPPUNIT_TEST_SUITE_END();
@@ -294,6 +313,23 @@ public:
 
         CPPUNIT_ASSERT(dmr_src == dmr_dest);
     }
+
+    // If copying the root group throws, the target must keep its own root and
+    // name, and nothing may leak (run under valgrind or ASan to check).
+    void test_assignment_failed_copy() {
+        ThrowingGroupFactory factory;
+        DMR src(&factory, "src");
+        src.root(); // makes a ThrowingGroup root
+
+        unique_ptr<DMR> dest(build_dmr("test.1", "test.1.das"));
+        D4Group *dest_root = dest->root();
+        string dest_name = dest->name();
+
+        CPPUNIT_ASSERT_THROW(*dest = src, InternalErr);
+        CPPUNIT_ASSERT(dest->root() == dest_root);
+        CPPUNIT_ASSERT(dest->name() == dest_name);
+    }
+
 
     // A DMR builds its root group lazily, so copying one whose root() has never
     // been called must not dereference a null d_root.
