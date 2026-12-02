@@ -260,11 +260,13 @@ public:
         dmr->set_global_dio_flag(true);
         dmr->set_utf8_xml_encoding(true);
 
-        unique_ptr<DMR> dmr_2(build_dmr("test.1", "test.1.das"));
-        CPPUNIT_ASSERT(!dmr_2->get_global_dio_flag());
-        *dmr_2 = *dmr;
-        CPPUNIT_ASSERT(dmr_2->get_global_dio_flag());
-        CPPUNIT_ASSERT(dmr_2->get_utf8_xml_encoding());
+        D4BaseTypeFactory factory;
+        DMR dmr_2(&factory, "dest");
+        CPPUNIT_ASSERT(!dmr_2.get_global_dio_flag());
+        CPPUNIT_ASSERT(!dmr_2.get_utf8_xml_encoding());
+        dmr_2 = *dmr;
+        CPPUNIT_ASSERT(dmr_2.get_global_dio_flag());
+        CPPUNIT_ASSERT(dmr_2.get_utf8_xml_encoding());
     }
 
     // This tests if using the copy still works after the original is deleted
