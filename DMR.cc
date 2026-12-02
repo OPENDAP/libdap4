@@ -83,6 +83,12 @@ void DMR::m_duplicate(const DMR &dmr) {
 
     utf8_xml_encoding = dmr.utf8_xml_encoding;
 
+    // d_root is built lazily by root(), so the source may not have one yet. In that
+    // case leave this DMR without one too; root() will make it when it is needed.
+    if (!dmr.d_root) {
+        d_root = nullptr;
+        return;
+    }
     // Deep copy, using ptr_duplicate()
     // d_root can only be a D4Group, so the thing returned by ptr_duplicate() must be a D4Group.
     d_root = static_cast<D4Group *>(dmr.d_root->ptr_duplicate());
@@ -144,8 +150,14 @@ DMR &DMR::operator=(const DMR &rhs) {
     if (this == &rhs)
         return *this;
 
+    // m_duplicate() overwrites d_root with a deep copy of rhs.d_root, so hold on
+    // to the current root and free it once the copy is in place. Deleting it
+    // first would leave d_root dangling if the copy threw.
+    D4Group *old_root = d_root;
+
     m_duplicate(rhs);
 
+    delete old_root;
     return *this;
 }
 

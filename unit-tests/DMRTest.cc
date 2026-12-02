@@ -166,7 +166,9 @@ public:
     CPPUNIT_TEST(test_copy_ctor_group_d4dim_complex_3);
     CPPUNIT_TEST(test_copy_ctor_flags);
     CPPUNIT_TEST(test_assignment_flags);
-
+    CPPUNIT_TEST(test_assignment_replaces_root);
+    CPPUNIT_TEST(test_copy_ctor_no_root);
+    CPPUNIT_TEST(test_assignment_no_root);
     CPPUNIT_TEST_SUITE_END();
 
     // Test a DDS with simple scalar types and no attributes
@@ -267,6 +269,57 @@ public:
         dmr_2 = *dmr;
         CPPUNIT_ASSERT(dmr_2.get_global_dio_flag());
         CPPUNIT_ASSERT(dmr_2.get_utf8_xml_encoding());
+    }
+
+    // Assigning onto a DMR that already has a root group must replace (and free)
+    // that group. Run under valgrind or ASan to check the old root is not leaked.
+    void test_assignment_replaces_root() {
+        DMR *src = build_dmr("test.1", "test.1.das");
+        DMR *dest = build_dmr("fnoc1.nc.dds", "fnoc1.nc.das");
+        D4Group *dest_old_root = dest->root();
+        CPPUNIT_ASSERT(dest_old_root != nullptr);
+
+        *dest = *src;
+        CPPUNIT_ASSERT(dest->root() != src->root());
+
+        XMLWriter xml;
+        src->print_dap4(xml);
+        string dmr_src = string(xml.get_doc());
+        delete src;
+
+        XMLWriter xml2;
+        dest->print_dap4(xml2);
+        string dmr_dest = string(xml2.get_doc());
+        delete dest;
+
+        CPPUNIT_ASSERT(dmr_src == dmr_dest);
+    }
+
+    // A DMR builds its root group lazily, so copying one whose root() has never
+    // been called must not dereference a null d_root.
+    void test_copy_ctor_no_root() {
+        D4BaseTypeFactory factory;
+        DMR src(&factory, "no_root");
+
+        DMR dmr_copy(src);
+        CPPUNIT_ASSERT(dmr_copy.name() == "no_root");
+        // The dmr_copy builds its own root on demand, using the copied factory.
+        CPPUNIT_ASSERT(dmr_copy.root() != nullptr);
+        CPPUNIT_ASSERT(dmr_copy.root()->var_end() == dmr_copy.root()->var_begin());
+    }
+
+    void test_assignment_no_root() {
+        D4BaseTypeFactory factory;
+        DMR src(&factory, "no_root");
+
+        // The target has no root either; assigning onto a DMR that already has one
+        // is covered by test_assignment_replaces_root.
+        DMR dest(&factory, "dest");
+
+        dest = src;
+        CPPUNIT_ASSERT(dest.name() == "no_root");
+        CPPUNIT_ASSERT(dest.root() != nullptr);
+        CPPUNIT_ASSERT(dest.root()->var_end() == dest.root()->var_begin());
     }
 
     // This tests if using the copy still works after the original is deleted
