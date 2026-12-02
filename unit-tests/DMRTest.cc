@@ -188,6 +188,7 @@ public:
     CPPUNIT_TEST(test_assignment_failed_copy);
     CPPUNIT_TEST(test_copy_ctor_no_root);
     CPPUNIT_TEST(test_assignment_no_root);
+
     CPPUNIT_TEST_SUITE_END();
 
     // Test a DDS with simple scalar types and no attributes
