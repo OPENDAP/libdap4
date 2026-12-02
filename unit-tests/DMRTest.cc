@@ -67,6 +67,24 @@ using namespace CppUnit;
 using namespace std;
 using namespace libdap;
 
+// A root group whose copy always fails; used to check that a failed DMR copy
+// leaves the target DMR unchanged and leaks nothing.
+class ThrowingGroup : public D4Group {
+public:
+    explicit ThrowingGroup(const string &name) : D4Group(name) {}
+    BaseType *ptr_duplicate() override { throw InternalErr(__FILE__, __LINE__, "ThrowingGroup copy"); }
+};
+
+// A factory whose groups are ThrowingGroups, so DMR::root() makes one.
+class ThrowingGroupFactory : public D4BaseTypeFactory {
+public:
+    BaseType *NewVariable(Type t, const string &name) const override {
+        if (t == dods_group_c)
+            return new ThrowingGroup(name);
+        return D4BaseTypeFactory::NewVariable(t, name);
+    }
+};
+
 class DMRTest : public TestFixture {
 private:
 public:
@@ -166,6 +184,10 @@ public:
     CPPUNIT_TEST(test_copy_ctor_group_d4dim_complex_3);
     CPPUNIT_TEST(test_copy_ctor_flags);
     CPPUNIT_TEST(test_assignment_flags);
+    CPPUNIT_TEST(test_assignment_replaces_root);
+    CPPUNIT_TEST(test_assignment_failed_copy);
+    CPPUNIT_TEST(test_copy_ctor_no_root);
+    CPPUNIT_TEST(test_assignment_no_root);
 
     CPPUNIT_TEST_SUITE_END();
 
@@ -267,6 +289,73 @@ public:
         dmr_2 = *dmr;
         CPPUNIT_ASSERT(dmr_2.get_global_dio_flag());
         CPPUNIT_ASSERT(dmr_2.get_utf8_xml_encoding());
+    }
+
+    // Assigning onto a DMR that already has a root group must replace (and free)
+    // that group.
+    void test_assignment_replaces_root() {
+        DMR *src = build_dmr("test.1", "test.1.das");
+        DMR *dest = build_dmr("fnoc1.nc.dds", "fnoc1.nc.das");
+        const D4Group *dest_old_root = dest->root();
+        CPPUNIT_ASSERT(dest_old_root != nullptr);
+
+        *dest = *src;
+        CPPUNIT_ASSERT(dest->root() != src->root());
+
+        XMLWriter xml;
+        src->print_dap4(xml);
+        auto dmr_src = string(xml.get_doc());
+        delete src;
+
+        XMLWriter xml2;
+        dest->print_dap4(xml2);
+        auto dmr_dest = string(xml2.get_doc());
+        delete dest;
+
+        CPPUNIT_ASSERT(dmr_src == dmr_dest);
+    }
+
+    // If copying the root group throws, the target must keep its own root and
+    // name, and nothing may leak (run under valgrind or ASan to check).
+    void test_assignment_failed_copy() {
+        ThrowingGroupFactory factory;
+        DMR src(&factory, "src");
+        src.root(); // makes a ThrowingGroup root
+
+        unique_ptr<DMR> dest(build_dmr("test.1", "test.1.das"));
+        D4Group *dest_root = dest->root();
+        string dest_name = dest->name();
+
+        CPPUNIT_ASSERT_THROW(*dest = src, InternalErr);
+        CPPUNIT_ASSERT(dest->root() == dest_root);
+        CPPUNIT_ASSERT(dest->name() == dest_name);
+    }
+
+    // A DMR builds its root group lazily, so copying one whose root() has never
+    // been called must not dereference a null d_root.
+    void test_copy_ctor_no_root() {
+        D4BaseTypeFactory factory;
+        DMR src(&factory, "no_root");
+
+        DMR dmr_copy(src);
+        CPPUNIT_ASSERT(dmr_copy.name() == "no_root");
+        // The dmr_copy builds its own root on demand, using the copied factory.
+        CPPUNIT_ASSERT(dmr_copy.root() != nullptr);
+        CPPUNIT_ASSERT(dmr_copy.root()->var_end() == dmr_copy.root()->var_begin());
+    }
+
+    void test_assignment_no_root() {
+        D4BaseTypeFactory factory;
+        DMR src(&factory, "no_root");
+
+        // The target has no root either; assigning onto a DMR that already has one
+        // is covered by test_assignment_replaces_root.
+        DMR dest(&factory, "dest");
+
+        dest = src;
+        CPPUNIT_ASSERT(dest.name() == "no_root");
+        CPPUNIT_ASSERT(dest.root() != nullptr);
+        CPPUNIT_ASSERT(dest.root()->var_end() == dest.root()->var_begin());
     }
 
     // This tests if using the copy still works after the original is deleted

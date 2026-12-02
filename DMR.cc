@@ -58,6 +58,20 @@ namespace libdap {
  * @param dmr
  */
 void DMR::m_duplicate(const DMR &dmr) {
+
+    // d_root is built lazily by root(), so the source may not have one yet. In that
+    // case leave this DMR without one too; root() will make it when it is needed.
+
+    std::unique_ptr<D4Group> new_root;
+    if (dmr.d_root) {
+        // Deep copy, using ptr_duplicate()
+        // d_root can only be a D4Group, so the thing returned by ptr_duplicate() must be a D4Group.
+        new_root.reset(static_cast<D4Group *>(dmr.d_root->ptr_duplicate()));
+        // We need to update the DAP4 dimensions for all the variables under this group after
+        // all the objects including the DAP4 dimensions under the groups are copied. KY 2025-10-31
+        new_root->update_variables_d4dimension_pointers();
+    }
+
     d_factory = dmr.d_factory; // Shallow copy here
 
     d_name = dmr.d_name;
@@ -83,12 +97,11 @@ void DMR::m_duplicate(const DMR &dmr) {
 
     utf8_xml_encoding = dmr.utf8_xml_encoding;
 
-    // Deep copy, using ptr_duplicate()
-    // d_root can only be a D4Group, so the thing returned by ptr_duplicate() must be a D4Group.
-    d_root = static_cast<D4Group *>(dmr.d_root->ptr_duplicate());
-    // We need to update the DAP4 dimensions for all the variables under this group after
-    // all the objects including the DAP4 dimensions under the groups are copiled. KY 2025-10-31
-    d_root->update_variables_d4dimension_pointers();
+    // The copy is complete; free the old root (if any) and take ownership of the new one.
+    // In the copy constructor d_root is still nullptr here, so the delete is a no-op.
+    delete d_root;
+    d_root = new_root.release();
+
     DBG(cerr << "dmr.d_root: " << dmr.d_root << endl);
     DBG(cerr << "d_root (from ptr_dup(): " << d_root << endl);
 }
