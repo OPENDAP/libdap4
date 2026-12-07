@@ -465,6 +465,12 @@ DMR_TRANS_CE([test_array_4.xml], [/row=[[0:1]];x[[]][[]] ], [test_array_4.xml.7.
 
 DMR_TRANS_CE([test_array_4.xml], [c[[2:]][[2:]] ], [test_array_4.xml.8.trans_base], [pass])
 
+# A stop index of '*' means 'to the end of the dimension', the same as an empty
+# stop value (e.g., [2:*] == [2:] and [0:2:*] == [0:2:]).
+DMR_TRANS_CE([test_array_4.xml], [c[[2:*]][[2:*]] ], [test_array_4.xml.8.trans_base], [pass])
+DMR_TRANS_CE([test_array_4.xml], [c[[0:2:]][[3:]] ], [test_array_4.xml.9.trans_base], [pass])
+DMR_TRANS_CE([test_array_4.xml], [c[[0:2:*]][[3:*]] ], [test_array_4.xml.9.trans_base], [pass])
+
 DMR_TRANS_CE([test_simple_6.xml], [s], [test_simple_6.xml.1.trans_base], [pass])
 DMR_TRANS_CE([test_simple_6.xml], [s.i1], [test_simple_6.xml.2.trans_base], [pass])
 DMR_TRANS_CE([test_simple_6.xml], [s.s], [test_simple_6.xml.3.trans_base], [pass])
