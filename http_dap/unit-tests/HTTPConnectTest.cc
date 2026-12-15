@@ -72,7 +72,7 @@ private:
         ~REMatch() = default;
 
         bool operator()(const string &str) const {
-            return static_cast<unsigned>(d_re.match(str.c_str(), str.length())) == str.length();
+            return d_re.match(str.c_str(), static_cast<int>(str.length())) == str.length();
         }
     };
 

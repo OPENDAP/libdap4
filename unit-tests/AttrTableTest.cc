@@ -117,7 +117,7 @@ public:
     }
 
     bool re_match(const Regex &r, const string &s) {
-        return static_cast<unsigned>(r.match(s.c_str(), s.length())) == s.length();
+        return static_cast<unsigned>(r.match(s.c_str(), static_cast<int>(s.length()))) == s.length();
     }
 
     CPPUNIT_TEST_SUITE(AttrTableTest);
