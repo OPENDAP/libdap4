@@ -63,7 +63,7 @@ private:
     string netcdf_das_url{"http://test.opendap.org/dap/data/nc/fnoc1.nc.das"};
 
     bool re_match(const Regex &r, const string &s) {
-        return static_cast<unsigned>(r.match(s.c_str(), s.length())) == s.length();
+        return r.match(s.c_str(), static_cast<int>(s.length())) == s.length();
     }
 
     struct REMatch {
