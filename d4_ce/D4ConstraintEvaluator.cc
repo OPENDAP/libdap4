@@ -332,6 +332,10 @@ D4ConstraintEvaluator::index D4ConstraintEvaluator::make_index(const std::string
 
 D4ConstraintEvaluator::index D4ConstraintEvaluator::make_index(const std::string &i, const std::string &s,
                                                                const std::string &e) {
+    // A stop value of '*' means 'to the end of the dimension', same as [start:stride:]
+    if (e == "*")
+        return make_index(i, s);
+
     int64_t initial = get_int64(i.c_str());
     int64_t end = get_int64(e.c_str());
     if (initial > end)
@@ -341,6 +345,10 @@ D4ConstraintEvaluator::index D4ConstraintEvaluator::make_index(const std::string
 }
 
 D4ConstraintEvaluator::index D4ConstraintEvaluator::make_index(const std::string &i, int64_t s, const std::string &e) {
+    // A stop value of '*' means 'to the end of the dimension', same as [start:]
+    if (e == "*")
+        return make_index(i, s);
+
     int64_t initial = get_int64(i.c_str());
     int64_t end = get_int64(e.c_str());
     if (initial > end)

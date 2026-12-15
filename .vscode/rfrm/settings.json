@@ -1,0 +1,5 @@
+{
+  "cmake.copyCompileCommands": "${workspaceFolder}/build",
+  "cmake.mergedCompileCommands": "yes",
+  "cmake.ctest.neverDebugTestsWithLaunchConfiguration": true
+}

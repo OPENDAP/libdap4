@@ -115,9 +115,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ${{ runner.os }}-${{ runner.arch }}-cmake-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '.github/workflows/cmake.yml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-autotools-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '.github/workflows/cmake.yml') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-cmake-
+            ${{ runner.os }}-${{ runner.arch }}-autotools-
 
       - name: "Setup ccache"
         if: ${{ runner.os == 'Linux' || runner.os == 'macOS' }}

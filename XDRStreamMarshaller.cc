@@ -40,6 +40,8 @@
 // #define DODS_DEBUG
 
 #include "XDRStreamMarshaller.h"
+// Currently USE_POSIX_THREADS equates to supporting general multi-thread build,
+// regardless of it being POSIX or STD threading.
 #ifdef USE_POSIX_THREADS
 #include "MarshallerThread.h"
 #endif
