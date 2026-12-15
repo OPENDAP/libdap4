@@ -116,7 +116,7 @@ public:
         at1 = 0;
     }
 
-    bool re_match(Regex &r, const char *s) { return r.match(s, strlen(s)) == (int)strlen(s); }
+    bool re_match(const Regex &r, const string &s) { return r.match(s.c_str(), s.length()) == s.length(); }
 
     CPPUNIT_TEST_SUITE(AttrTableTest);
 
@@ -324,7 +324,7 @@ String longer%20name \"\\\"second test\\\"\";";
 .*Alias an%20alias long%20name;\n\
 .*\\}\n");
             DBG(cout << ">" << oss.str() << "<" << endl);
-            CPPUNIT_ASSERT(re_match(r, oss.str().c_str()));
+            CPPUNIT_ASSERT(re_match(r, oss.str()));
             delete top;
             top = 0;
         } catch (Error &e) {

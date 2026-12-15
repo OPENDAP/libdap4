@@ -152,10 +152,10 @@ public:
         dds = 0;
     }
 
-    bool re_match(Regex &r, const char *s) {
-        int match_position = r.match(s, strlen(s));
-        DBG(cerr << "match position: " << match_position << " string length: " << (int)strlen(s) << endl);
-        return match_position == (int)strlen(s);
+    bool re_match(const Regex &r, const string &s) {
+        int match_position = r.match(s.c_str(), s.length());
+        DBG(cerr << "match position: " << match_position << " string length: " << s.length() << endl);
+        return match_position == s.length();
     }
 
     CPPUNIT_TEST_SUITE(SequenceTest);
@@ -396,17 +396,17 @@ public:
     void assignment() {
         Sequence ts2 = *s;
         DBG(cerr << "ts2: " << ts2.toString() << endl);
-        CPPUNIT_ASSERT(re_match(s_regex, ts2.toString().c_str()));
+        CPPUNIT_ASSERT(re_match(s_regex, ts2.toString()));
     }
 
     void ctor_test() {
         DBG(cerr << "s: " << s->toString() << endl);
-        CPPUNIT_ASSERT(re_match(s_regex, s->toString().c_str()));
+        CPPUNIT_ASSERT(re_match(s_regex, s->toString()));
     }
 
     void copy_ctor() {
         Sequence s2 = *s;
-        CPPUNIT_ASSERT(re_match(s_regex, s2.toString().c_str()));
+        CPPUNIT_ASSERT(re_match(s_regex, s2.toString()));
     }
 };
 

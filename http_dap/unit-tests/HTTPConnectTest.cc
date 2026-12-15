@@ -62,17 +62,14 @@ private:
     string lm{"Sun, 04 Dec 2022 19:35:52 GMT"};
     string netcdf_das_url{"http://test.opendap.org/dap/data/nc/fnoc1.nc.das"};
 
-    bool re_match(Regex &r, const char *s) { return r.match(s, strlen(s)) == (int)strlen(s); }
+    bool re_match(const Regex &r, const string &s) { return r.match(s.c_str(), s.length()) == s.length(); }
 
     struct REMatch {
         Regex &d_re;
         explicit REMatch(Regex &re) : d_re(re) {}
         ~REMatch() = default;
 
-        bool operator()(const string &str) {
-            const char *s = str.c_str();
-            return d_re.match(s, strlen(s)) == (int)strlen(s);
-        }
+        bool operator()(const string &str) const { return d_re.match(str.c_str(), str.length()) == str.length(); }
     };
 
 public:
@@ -399,7 +396,7 @@ public:
             unique_ptr<HTTPResponse> r(http->fetch_url(netcdf_das_url));
             DBG(cerr << "r->get_version().c_str(): " << r->get_protocol().c_str() << endl);
 
-            CPPUNIT_ASSERT(re_match(protocol, r->get_protocol().c_str()));
+            CPPUNIT_ASSERT(re_match(protocol, r->get_protocol()));
         } catch (InternalErr &e) {
             CPPUNIT_FAIL("Caught an InternalErr exception from server_version: " + e.get_error_message());
         } catch (const std::exception &e) {
