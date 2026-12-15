@@ -116,7 +116,9 @@ public:
         at1 = 0;
     }
 
-    bool re_match(const Regex &r, const string &s) { return r.match(s.c_str(), s.length()) == s.length(); }
+    bool re_match(const Regex &r, const string &s) {
+        return static_cast<unsigned>(r.match(s.c_str(), s.length())) == s.length();
+    }
 
     CPPUNIT_TEST_SUITE(AttrTableTest);
 

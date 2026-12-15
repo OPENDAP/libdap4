@@ -62,14 +62,18 @@ private:
     string lm{"Sun, 04 Dec 2022 19:35:52 GMT"};
     string netcdf_das_url{"http://test.opendap.org/dap/data/nc/fnoc1.nc.das"};
 
-    bool re_match(const Regex &r, const string &s) { return r.match(s.c_str(), s.length()) == s.length(); }
+    bool re_match(const Regex &r, const string &s) {
+        return static_cast<unsigned>(r.match(s.c_str(), s.length())) == s.length();
+    }
 
     struct REMatch {
         Regex &d_re;
         explicit REMatch(Regex &re) : d_re(re) {}
         ~REMatch() = default;
 
-        bool operator()(const string &str) const { return d_re.match(str.c_str(), str.length()) == str.length(); }
+        bool operator()(const string &str) const {
+            return static_cast<unsigned>(d_re.match(str.c_str(), str.length())) == str.length();
+        }
     };
 
 public:

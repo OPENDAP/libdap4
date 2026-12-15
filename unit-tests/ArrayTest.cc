@@ -126,7 +126,7 @@ public:
     }
 
     bool re_match(const Regex &r, const string &s) {
-        int match_position = r.match(s.c_str(), s.length());
+        const auto match_position = r.match(s.c_str(), s.length());
         DBG(cerr << "match position: " << match_position << " string length: " << s.length() << endl);
         return match_position == s.length();
     }
