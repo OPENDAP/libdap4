@@ -125,10 +125,10 @@ public:
         delete d_structure;
     }
 
-    bool re_match(Regex &r, const char *s) {
-        int match_position = r.match(s, strlen(s));
-        DBG(cerr << "match position: " << match_position << " string length: " << (int)strlen(s) << endl);
-        return match_position == (int)strlen(s);
+    bool re_match(const Regex &r, const string &s) {
+        const auto match_position = r.match(s.c_str(), static_cast<int>(s.length()));
+        DBG(cerr << "match position: " << match_position << " string length: " << s.length() << endl);
+        return match_position == s.length();
     }
 
     CPPUNIT_TEST_SUITE(ArrayTest);
