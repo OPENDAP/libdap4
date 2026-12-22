@@ -163,7 +163,7 @@ public:
     CPPUNIT_TEST(ctor_test);
     CPPUNIT_TEST(assignment);
     CPPUNIT_TEST(copy_ctor);
-#if 0
+
     CPPUNIT_TEST(test_set_leaf_sequence);
     CPPUNIT_TEST(test_set_leaf_sequence2);
     CPPUNIT_TEST(test_set_leaf_sequence3);
@@ -171,11 +171,10 @@ public:
     CPPUNIT_TEST(intern_data_test1);
     CPPUNIT_TEST(intern_data_test2);
     CPPUNIT_TEST(intern_data_test3);
-#endif
+
 
     CPPUNIT_TEST_SUITE_END();
 
-#if 0
     // Tests for methods
     void intern_data_test1() {
         ConstraintEvaluator ce;
@@ -328,7 +327,7 @@ public:
 
     void test_set_leaf_sequence3() {
         // Test for the rejection of a Sequence with two sequences in it.
-        sss->add_var_nocopy(ss);
+        sss->add_var(ss);
         sss->set_send_p(true);
         try {
             sss->set_leaf_sequence(1);
@@ -391,10 +390,9 @@ public:
         Sequence *inner2 = dynamic_cast<Sequence*>(*++i);
         CPPUNIT_ASSERT(inner2 && inner2->is_leaf_sequence());
     }
-#endif
 
     void assignment() {
-        Sequence ts2 = *s;
+        TestSequence ts2 = *s;
         DBG(cerr << "ts2: " << ts2.toString() << endl);
         CPPUNIT_ASSERT(re_match(s_regex, ts2.toString()));
     }
@@ -405,7 +403,7 @@ public:
     }
 
     void copy_ctor() {
-        Sequence s2 = *s;
+        TestSequence s2 = *s;
         CPPUNIT_ASSERT(re_match(s_regex, s2.toString()));
     }
 };
