@@ -15,6 +15,10 @@
     "${config:prefix}/deps/include",
     "${config:HOMEBREW}/include/**"
   ],
+  "sonarlint.connectedMode.project": {
+    "connectionId": "SonarCloud.io",
+    "projectKey": "OPENDAP-libdap4"
+  },
   // Makefile settings. jhrg 3/11/26
   "files.associations": {
     "*.am": "makefile"
