@@ -24,6 +24,8 @@
 
 #include "config.h"
 
+#include <chrono>
+#include <cppunit/TestAssert.h>
 #include <cppunit/TextTestRunner.h>
 #include <cppunit/extensions/HelperMacros.h>
 #include <cppunit/extensions/TestFactoryRegistry.h>
@@ -31,11 +33,14 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include "Array.h"
 #include "Byte.h"
 #include "D4Dimensions.h"
 #include "D4Group.h"
+#include "D4Opaque.h"
+#include "D4StreamMarshaller.h"
 #include "Float32.h"
 #include "Float64.h"
 #include "Grid.h"
@@ -188,6 +193,8 @@ public:
     CPPUNIT_TEST(test_assignment_failed_copy);
     CPPUNIT_TEST(test_copy_ctor_no_root);
     CPPUNIT_TEST(test_assignment_no_root);
+
+    CPPUNIT_TEST(test_multithread_integrity);
 
     CPPUNIT_TEST_SUITE_END();
 
@@ -615,6 +622,39 @@ public:
         CPPUNIT_ASSERT(dmr_src == dmr_dest);
 
         delete dmr_3;
+        DBG(cerr << __func__ << "() - END" << endl);
+    }
+
+    void test_multithread_integrity() {
+        DBG(cerr << endl << __func__ << "() - BEGIN" << endl);
+
+        // We build a special DMR+group that has our slow value.
+        D4BaseTypeFactory factory;
+        DMR dmr(&factory);
+        std::unique_ptr<D4Opaque> v(new D4Opaque("slow"));
+        v->set_value(D4Opaque::dods_opaque(1024 * 1024 * 5, 0x81u));
+        v->set_send_p(true);
+        dmr.root()->add_var_nocopy(v.release());
+        size_t expected_end_pos = 0;
+        // Do a serialize that forces a sync write to compute the expected size.
+        {
+            std::ostringstream out;
+            D4StreamMarshaller m(out, true, false);
+            dmr.use_checksums(false);
+            dmr.root()->serialize(m, dmr);
+            m.put_byte(1);
+            expected_end_pos = out.tellp();
+        }
+        // Do the serialize that causes the overlapped tail async write.
+        {
+            std::ostringstream out;
+            D4StreamMarshaller m(out, true, false);
+            dmr.use_checksums(false);
+            dmr.root()->serialize(m, dmr);
+            size_t out_pos_after = size_t(out.tellp()) + sizeof(dods_int8);
+            CPPUNIT_ASSERT(out_pos_after == expected_end_pos);
+        }
+
         DBG(cerr << __func__ << "() - END" << endl);
     }
 };
