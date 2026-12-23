@@ -25,10 +25,13 @@
 #include "config.h"
 
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <cstdio> // for create_cache_root_test
@@ -43,6 +46,7 @@
 #include "HTTPCacheTable.h"
 #include "HTTPConnect.h" // Used to generate a response to cache.
 #include "HTTPResponse.h"
+#include "InternalErr.h"
 #include "RCReader.h"
 
 #include "remove_directory.h"
@@ -125,6 +129,15 @@ public:
     CPPUNIT_TEST(update_response_test);
     CPPUNIT_TEST(cache_gc_test);
 
+    // Entry pinning: BUG-001, FR-007, FR-008, FR-009. These don't use the network.
+    CPPUNIT_TEST(cache_response_on_pinned_entry_test);
+    CPPUNIT_TEST(update_response_on_pinned_entry_test);
+    CPPUNIT_TEST(released_entry_stays_in_cache_test);
+    CPPUNIT_TEST(gc_skips_pinned_entry_test);
+    CPPUNIT_TEST(release_unknown_body_throws_test);
+    CPPUNIT_TEST(get_cached_response_error_unpins_test);
+    CPPUNIT_TEST(concurrent_readers_and_writer_test);
+
     // Make this the last test because when distcheck is run, running
     // it before other tests will break them.
     CPPUNIT_TEST(instance_test);
@@ -143,11 +156,10 @@ public:
     void cache_index_read_test() {
         CPPUNIT_ASSERT(hc_p->d_http_cache_table->cache_index_read());
 
-        HTTPCacheTable::CacheEntry *e = hc_p->d_http_cache_table->get_read_locked_entry_from_cache_table(localhost_url);
+        HTTPCacheTable::CacheEntry *e = hc_p->d_http_cache_table->find_entry(localhost_url);
 
         CPPUNIT_ASSERT(e);
         CPPUNIT_ASSERT(e->url == localhost_url);
-        e->unlock_read_response();
     }
 
     void cache_index_parse_line_test() {
@@ -170,11 +182,9 @@ public:
         // Test adding an entry and getting it back.
         hc_p->d_http_cache_table->add_entry_to_cache_table(e);
 
-        HTTPCacheTable::CacheEntry *e2 =
-            hc_p->d_http_cache_table->get_read_locked_entry_from_cache_table(localhost_url);
+        HTTPCacheTable::CacheEntry *e2 = hc_p->d_http_cache_table->find_entry(localhost_url);
         CPPUNIT_ASSERT(e2);
         CPPUNIT_ASSERT(e2->url == localhost_url);
-        e2->unlock_read_response();
 
         // Now test what happens when two entries collide.
         HTTPCacheTable::CacheEntry *e3 = hc_p->d_http_cache_table->cache_index_parse_line(index_file_line.c_str());
@@ -187,13 +197,11 @@ public:
         // Use the version of get_entry... that lets us pass in the hash
         // value (as opposed to the normal version which calculates the hash
         // from the url. 10/01/02 jhrg
-        HTTPCacheTable::CacheEntry *g =
-            hc_p->d_http_cache_table->get_read_locked_entry_from_cache_table(hash_value, e3->url);
+        HTTPCacheTable::CacheEntry *g = hc_p->d_http_cache_table->find_entry(hash_value, e3->url);
         CPPUNIT_ASSERT(g);
         CPPUNIT_ASSERT(g->url == e3->url);
-        g->unlock_read_response();
 
-        g = hc_p->d_http_cache_table->get_read_locked_entry_from_cache_table("http://not.in.table/never.x");
+        g = hc_p->d_http_cache_table->find_entry("http://not.in.table/never.x");
         CPPUNIT_ASSERT(g == nullptr);
     }
 
@@ -210,12 +218,10 @@ public:
             hc_4->d_http_cache_table->d_cache_index = hc_3->d_cache_root + "test_index";
             hc_4->d_http_cache_table->cache_index_read();
 
-            HTTPCacheTable::CacheEntry *e =
-                hc_4->d_http_cache_table->get_read_locked_entry_from_cache_table(localhost_url);
+            HTTPCacheTable::CacheEntry *e = hc_4->d_http_cache_table->find_entry(localhost_url);
             DBG(cerr << "Got locked entry" << endl);
             CPPUNIT_ASSERT(e);
             CPPUNIT_ASSERT(e->url == localhost_url);
-            e->unlock_read_response();
         } catch (const Error &e) {
             CPPUNIT_FAIL(e.get_error_message());
         }
@@ -331,10 +337,8 @@ public:
 
             CPPUNIT_ASSERT(hc_p->is_url_in_cache(localhost_url));
 
-            HTTPCacheTable::CacheEntry *e =
-                hc_p->d_http_cache_table->get_read_locked_entry_from_cache_table(localhost_url);
+            HTTPCacheTable::CacheEntry *e = hc_p->d_http_cache_table->find_entry(localhost_url);
             CPPUNIT_ASSERT(file_size(e->cachename) == 343);
-            e->unlock_read_response();
             delete rs;
             rs = 0;
         } catch (const Error &e) {
@@ -464,13 +468,10 @@ public:
             delete rs;
             rs = 0;
 
-            HTTPCacheTable::CacheEntry *e1 = pc->d_http_cache_table->get_read_locked_entry_from_cache_table(expired);
-            HTTPCacheTable::CacheEntry *e2 =
-                pc->d_http_cache_table->get_read_locked_entry_from_cache_table(localhost_url);
+            HTTPCacheTable::CacheEntry *e1 = pc->d_http_cache_table->find_entry(expired);
+            HTTPCacheTable::CacheEntry *e2 = pc->d_http_cache_table->find_entry(localhost_url);
             string e1_file = e1->cachename;
             string e2_file = e2->cachename;
-            e1->unlock_read_response();
-            e2->unlock_read_response();
 
             vector<string> headers;
             FILE *b = pc->get_cached_response(expired, headers);
@@ -518,13 +519,10 @@ public:
             }
             CPPUNIT_ASSERT(c->is_url_in_cache(expired));
 
-            HTTPCacheTable::CacheEntry *e1 = c->d_http_cache_table->get_read_locked_entry_from_cache_table(expired);
-            HTTPCacheTable::CacheEntry *e2 =
-                c->d_http_cache_table->get_read_locked_entry_from_cache_table(localhost_url);
+            HTTPCacheTable::CacheEntry *e1 = c->d_http_cache_table->find_entry(expired);
+            HTTPCacheTable::CacheEntry *e2 = c->d_http_cache_table->find_entry(localhost_url);
             string e1_file = e1->cachename;
             string e2_file = e2->cachename;
-            e1->unlock_read_response();
-            e2->unlock_read_response();
 
             c->purge_cache();
 
@@ -729,6 +727,271 @@ public:
         } catch (const Error &e) {
             CPPUNIT_FAIL(e.get_error_message());
         }
+    }
+
+    // ---- Entry pinning (BUG-001). A reader 'pins' an entry from get_cached_response()
+    // until release_cached_response(). These tests build their responses from
+    // temporary files, so they don't need the network.
+
+    const string pin_cache_root{"cache-testsuite/pin_cache/"};
+    const string pin_url{"http://pin.test/entry"};
+
+    // Headers for a response that stays fresh for an hour.
+    static vector<string> pin_headers() { return {"Cache-Control: max-age=3600", "ETag: \"pin-test\""}; }
+
+    // Cache body_text as the response for url.
+    static bool cache_text(HTTPCache &c, const string &url, const string &body_text) {
+        unique_ptr<FILE, int (*)(FILE *)> body(tmpfile(), &fclose);
+        CPPUNIT_ASSERT(body);
+        CPPUNIT_ASSERT(fwrite(body_text.data(), 1, body_text.size(), body.get()) == body_text.size());
+        rewind(body.get());
+        return c.cache_response(url, time(nullptr), pin_headers(), body.get());
+    }
+
+    static string read_all(FILE *f) {
+        string s;
+        char buf[256];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+            s.append(buf, n);
+        return s;
+    }
+
+    // Run f on another thread and return false if it doesn't finish within 'limit'.
+    // An exception thrown by f is rethrown here. On a timeout the thread stays
+    // blocked, so the caller must leak anything f uses rather than destroy it.
+    template <typename F> static bool finishes_within(F f, chrono::seconds limit) {
+        auto done = make_shared<promise<void>>();
+        auto result = done->get_future();
+        thread([f, done]() {
+            try {
+                f();
+                done->set_value();
+            } catch (...) {
+                done->set_exception(current_exception());
+            }
+        }).detach();
+        if (result.wait_for(limit) == future_status::timeout)
+            return false;
+        result.get();
+        return true;
+    }
+
+    unique_ptr<HTTPCache> new_pin_cache() {
+        if (access(pin_cache_root.c_str(), F_OK) == 0)
+            remove_directory(pin_cache_root.c_str());
+        return unique_ptr<HTTPCache>(new HTTPCache(pin_cache_root));
+    }
+
+    // Regression test for BUG-001: replacing an entry that is in use deadlocked.
+    void cache_response_on_pinned_entry_test() {
+        auto c = new_pin_cache();
+        CPPUNIT_ASSERT(cache_text(*c, pin_url, "old body"));
+
+        vector<string> h;
+        string old_name;
+        FILE *old_body = c->get_cached_response(pin_url, h, old_name);
+        CPPUNIT_ASSERT(old_body);
+
+        HTTPCache *cp = c.get();
+        if (!finishes_within([cp, this]() { CPPUNIT_ASSERT(cache_text(*cp, pin_url, "new body")); },
+                             chrono::seconds(5))) {
+            c.release(); // The blocked thread still uses the cache.
+            CPPUNIT_FAIL("cache_response() blocked on an entry that is in use (FR-009)");
+        }
+
+        // The reader still sees the old body (FR-007).
+        CPPUNIT_ASSERT_EQUAL(string("old body"), read_all(old_body));
+
+        // New lookups see the new body (FR-009).
+        string new_name;
+        FILE *new_body = c->get_cached_response(pin_url, h, new_name);
+        CPPUNIT_ASSERT(new_body);
+        CPPUNIT_ASSERT(new_name != old_name);
+        CPPUNIT_ASSERT_EQUAL(string("new body"), read_all(new_body));
+        c->release_cached_response(new_body);
+        fclose(new_body);
+
+        // The old files stay until the last reader releases them, then they are removed.
+        CPPUNIT_ASSERT(access(old_name.c_str(), F_OK) == 0);
+        c->release_cached_response(old_body);
+        fclose(old_body);
+        CPPUNIT_ASSERT(access(old_name.c_str(), F_OK) != 0);
+        CPPUNIT_ASSERT(access((old_name + CACHE_META).c_str(), F_OK) != 0);
+
+        // The new entry stays (FR-008).
+        CPPUNIT_ASSERT(c->is_url_in_cache(pin_url));
+        CPPUNIT_ASSERT(access(new_name.c_str(), F_OK) == 0);
+        CPPUNIT_ASSERT(c->d_http_cache_table->d_detached.empty());
+    }
+
+    // Several readers and a writer use the same URL at once (FR-006, NFR-002).
+    // Every thread must finish, every reader must see a whole body, and nothing
+    // may stay pinned or detached afterward.
+    void concurrent_readers_and_writer_test() {
+        auto c = new_pin_cache();
+        CPPUNIT_ASSERT(cache_text(*c, pin_url, "body-0"));
+
+        const int readers = 4;
+        const int reads = 50;
+        const int writes = 20;
+        HTTPCache *cp = c.get();
+        const string url = pin_url;
+
+        auto work = [cp, url, readers, reads, writes]() {
+            vector<future<void>> threads;
+            for (int r = 0; r < readers; ++r) {
+                threads.emplace_back(async(launch::async, [cp, url, reads]() {
+                    for (int i = 0; i < reads; ++i) {
+                        vector<string> h;
+                        FILE *body = cp->get_cached_response(url, h);
+                        CPPUNIT_ASSERT(body);
+                        string text = read_all(body);
+                        cp->release_cached_response(body);
+                        fclose(body);
+                        CPPUNIT_ASSERT(text.compare(0, 5, "body-") == 0);
+                    }
+                }));
+            }
+            threads.emplace_back(async(launch::async, [cp, url, writes]() {
+                for (int i = 1; i <= writes; ++i)
+                    CPPUNIT_ASSERT(cache_text(*cp, url, "body-" + to_string(i)));
+            }));
+            for (auto &t : threads)
+                t.get(); // Rethrows a failed assertion.
+        };
+
+        if (!finishes_within(work, chrono::seconds(30))) {
+            c.release(); // Threads still use the cache.
+            CPPUNIT_FAIL("Concurrent readers and a writer did not finish (deadlock?)");
+        }
+
+        CPPUNIT_ASSERT(c->d_http_cache_table->d_locked_entries.empty());
+        CPPUNIT_ASSERT(c->d_http_cache_table->d_detached.empty());
+        CPPUNIT_ASSERT(!c->d_http_cache_table->find_entry(pin_url)->is_pinned());
+
+        vector<string> h;
+        FILE *body = c->get_cached_response(pin_url, h);
+        CPPUNIT_ASSERT(body);
+        CPPUNIT_ASSERT_EQUAL(string("body-") + to_string(writes), read_all(body));
+        c->release_cached_response(body);
+        fclose(body);
+    }
+
+    // update_response() on an entry in use must not block (FR-009).
+    void update_response_on_pinned_entry_test() {
+        auto c = new_pin_cache();
+        CPPUNIT_ASSERT(cache_text(*c, pin_url, "body"));
+
+        vector<string> h;
+        FILE *body = c->get_cached_response(pin_url, h);
+        CPPUNIT_ASSERT(body);
+
+        HTTPCache *cp = c.get();
+        if (!finishes_within([cp, this]() { cp->update_response(pin_url, time(nullptr), {"X-Pin-Test: updated"}); },
+                             chrono::seconds(5))) {
+            c.release(); // The blocked thread still uses the cache.
+            CPPUNIT_FAIL("update_response() blocked on an entry that is in use (FR-009)");
+        }
+
+        CPPUNIT_ASSERT_EQUAL(string("body"), read_all(body));
+        c->release_cached_response(body);
+        fclose(body);
+
+        vector<string> updated;
+        body = c->get_cached_response(pin_url, updated);
+        CPPUNIT_ASSERT(body);
+        c->release_cached_response(body);
+        fclose(body);
+        CPPUNIT_ASSERT(find(updated.begin(), updated.end(), "X-Pin-Test: updated") != updated.end());
+    }
+
+    // Releasing the last reader leaves the entry in the cache (FR-008).
+    void released_entry_stays_in_cache_test() {
+        auto c = new_pin_cache();
+        CPPUNIT_ASSERT(cache_text(*c, pin_url, "body"));
+
+        vector<string> h;
+        string name;
+        FILE *body = c->get_cached_response(pin_url, h, name);
+        CPPUNIT_ASSERT(body);
+        c->release_cached_response(body);
+        fclose(body);
+
+        CPPUNIT_ASSERT(c->is_url_in_cache(pin_url));
+        CPPUNIT_ASSERT(access(name.c_str(), F_OK) == 0);
+        CPPUNIT_ASSERT(c->d_http_cache_table->d_locked_entries.empty());
+    }
+
+    // GC skips an entry in use, then removes it once it is released (FR-007, FR-008).
+    void gc_skips_pinned_entry_test() {
+        auto c = new_pin_cache();
+        CPPUNIT_ASSERT(cache_text(*c, pin_url, "body"));
+
+        vector<string> h;
+        string name;
+        FILE *body = c->get_cached_response(pin_url, h, name);
+        CPPUNIT_ASSERT(body);
+
+        // Two hours from now, the one-hour response has expired.
+        const time_t later = time(nullptr) + 7200;
+        c->d_http_cache_table->delete_expired_entries(later);
+        CPPUNIT_ASSERT(c->is_url_in_cache(pin_url));
+        CPPUNIT_ASSERT(access(name.c_str(), F_OK) == 0);
+        CPPUNIT_ASSERT_EQUAL(string("body"), read_all(body));
+
+        c->release_cached_response(body);
+        fclose(body);
+        CPPUNIT_ASSERT(c->is_url_in_cache(pin_url)); // Releasing doesn't delete it.
+
+        c->d_http_cache_table->delete_expired_entries(later);
+        CPPUNIT_ASSERT(!c->is_url_in_cache(pin_url));
+        CPPUNIT_ASSERT(access(name.c_str(), F_OK) != 0);
+    }
+
+    // Releasing a FILE* twice, or one the cache never returned, throws and
+    // leaves no trace in the table of open responses.
+    void release_unknown_body_throws_test() {
+        auto c = new_pin_cache();
+        CPPUNIT_ASSERT(cache_text(*c, pin_url, "body"));
+
+        vector<string> h;
+        FILE *body = c->get_cached_response(pin_url, h);
+        CPPUNIT_ASSERT(body);
+        c->release_cached_response(body);
+        CPPUNIT_ASSERT_THROW(c->release_cached_response(body), InternalErr);
+        fclose(body);
+
+        unique_ptr<FILE, int (*)(FILE *)> other(tmpfile(), &fclose);
+        CPPUNIT_ASSERT_THROW(c->release_cached_response(other.get()), InternalErr);
+
+        CPPUNIT_ASSERT(c->d_http_cache_table->d_locked_entries.empty());
+    }
+
+    // A get_cached_response() that fails must not leave the entry pinned.
+    void get_cached_response_error_unpins_test() {
+        auto c = new_pin_cache();
+        CPPUNIT_ASSERT(cache_text(*c, pin_url, "body"));
+
+        vector<string> h;
+        string name;
+        FILE *body = c->get_cached_response(pin_url, h, name);
+        CPPUNIT_ASSERT(body);
+        c->release_cached_response(body);
+        fclose(body);
+
+        // With the metadata file gone, read_metadata() throws.
+        CPPUNIT_ASSERT(remove((name + CACHE_META).c_str()) == 0);
+        CPPUNIT_ASSERT_THROW(c->get_cached_response(pin_url, h), InternalErr);
+
+        // If the failed call left a pin, the old code blocked here.
+        HTTPCache *cp = c.get();
+        if (!finishes_within([cp, this]() { CPPUNIT_ASSERT(cache_text(*cp, pin_url, "new body")); },
+                             chrono::seconds(5))) {
+            c.release(); // The blocked thread still uses the cache.
+            CPPUNIT_FAIL("A failed get_cached_response() left the entry pinned");
+        }
+        CPPUNIT_ASSERT(c->d_http_cache_table->d_locked_entries.empty());
     }
 };
 
