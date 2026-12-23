@@ -78,6 +78,32 @@ HTTPCacheTable::~HTTPCacheTable() {
             entry = nullptr;
         }
     }
+
+    // A detached entry's files are only reachable from here, so remove them
+    // rather than leave them orphaned on disk.
+    try {
+        delete_detached_entries();
+    } catch (...) {
+        // Destructors must not throw.
+    }
+}
+
+void HTTPCacheTable::CacheEntry::unpin() {
+    if (readers <= 0)
+        throw InternalErr(__FILE__, __LINE__, "Tried to release a cache entry that is not in use.");
+    --readers;
+}
+
+/** Remove the files of every detached entry and free the entries. Any open
+    FILE* a client still holds keeps working; on POSIX an unlinked file stays
+    readable until it is closed. A private method. */
+void HTTPCacheTable::delete_detached_entries() {
+    for (auto &entry : d_detached) {
+        entry->readers = 0; // remove_cache_entry() refuses pinned entries.
+        remove_cache_entry(entry);
+        delete entry;
+    }
+    d_detached.clear();
 }
 
 /**
@@ -91,7 +117,7 @@ void HTTPCacheTable::delete_expired_entries(time_t t) {
     for (auto &row : d_cache_table) {
         for (auto &entry : row) {
             // Remove an entry if it has expired.
-            if (entry && !entry->readers &&
+            if (entry && !entry->is_pinned() &&
                 (entry->freshness_lifetime < (entry->corrected_initial_age + (t - entry->response_time)))) {
                 DBG(cerr << "Deleting expired cache entry: " << entry->url << endl);
                 remove_cache_entry(entry); // deletes the files in the cache
@@ -112,7 +138,7 @@ void HTTPCacheTable::delete_by_hits(int hits) {
     for (auto &row : d_cache_table) {
         for (auto &entry : row) {
             // Remove an entry if it has not had enough cache hits.
-            if (entry && !entry->readers && entry->hits <= hits) {
+            if (entry && !entry->is_pinned() && entry->hits <= hits) {
                 DBG(cerr << "Deleting cache entry (too few hits): " << entry->url << endl);
                 remove_cache_entry(entry); // deletes the files in the cache
                 delete entry;
@@ -132,7 +158,7 @@ void HTTPCacheTable::delete_by_size(unsigned long size) {
     for (auto &row : d_cache_table) {
         for (auto &entry : row) {
             // Remove an entry if it is too big.
-            if (entry && !entry->readers && entry->size > size) {
+            if (entry && !entry->is_pinned() && entry->size > size) {
                 DBG(cerr << "Deleting cache entry (too few hits): " << entry->url << endl);
                 remove_cache_entry(entry); // deletes the files in the cache
                 delete entry;
@@ -394,63 +420,41 @@ void HTTPCacheTable::add_entry_to_cache_table(CacheEntry *entry) {
     increment_new_entries();
 }
 
-/** Get a pointer to a CacheEntry from the cache table.
+HTTPCacheTable::CacheEntry *HTTPCacheTable::find_entry(const string &url) { return find_entry(get_hash(url), url); }
 
-    @param url Look for this URL. */
-HTTPCacheTable::CacheEntry *HTTPCacheTable::get_read_locked_entry_from_cache_table(const string &url) /*const*/
-{
-    return get_read_locked_entry_from_cache_table(get_hash(url), url);
-}
-
-/** Get a pointer to a CacheEntry from the cache table. Providing a way to
-    pass the hash code into this method makes it easier to test for correct
-    behavior when two entries collide. 10/07/02 jhrg
-
-    @note The caller must unlock the entry when it is done with it.
+/** Get a pointer to a CacheEntry from the cache table without pinning it.
+    Providing a way to pass the hash code into this method makes it easier to
+    test for correct behavior when two entries collide. 10/07/02 jhrg
 
     @param hash The hash code for \c url.
     @param url Look for this URL.
-    @return The matching CacheEntry instance or NULL if none was found. */
-HTTPCacheTable::CacheEntry *HTTPCacheTable::get_read_locked_entry_from_cache_table(int hash,
-                                                                                   const string &url) /*const*/
-{
+    @return The matching CacheEntry instance or nullptr if none was found. */
+HTTPCacheTable::CacheEntry *HTTPCacheTable::find_entry(int hash, const string &url) {
     DBG(cerr << "url: " << url << "; hash: " << hash << endl);
-    DBG(cerr << "d_cache_table: " << hex << d_cache_table << dec << endl);
-    if (!d_cache_table[hash].empty()) {
-        for (auto entry : d_cache_table[hash]) {
-            // Must test entry because perform_garbage_collection may have
-            // removed this entry; the CacheEntry will then be null.
-            // Not so sure that's true now given the use of erase-remove. jhrg 2/17/23
-            if (entry && entry->url == url) {
-                entry->lock_read_response(); // Lock the response
-                return entry;
-            }
-        }
+    for (auto entry : d_cache_table[hash]) {
+        if (entry && entry->url == url)
+            return entry;
     }
     return nullptr;
 }
 
-/** Get a pointer to a CacheEntry from the cache table. Providing a way to
-    pass the hash code into this method makes it easier to test for correct
-    behavior when two entries collide. 10/07/02 jhrg
+HTTPCacheTable::CacheEntry *HTTPCacheTable::get_pinned_entry(const string &url) {
+    return get_pinned_entry(get_hash(url), url);
+}
 
-    @note The caller must unlock the entry when it is done with it.
+/** Like find_entry(), but pins the entry it finds.
 
+    @param hash The hash code for \c url.
     @param url Look for this URL.
-    @return The matching CacheEntry instance or NULL if none was found. */
-HTTPCacheTable::CacheEntry *HTTPCacheTable::get_write_locked_entry_from_cache_table(const string &url) {
-    int hash = get_hash(url);
-    if (!d_cache_table[hash].empty()) {
-        for (auto entry : d_cache_table[hash]) {
-            if (entry && entry->url == url) {
-                entry->lock_write_response(); // Lock the response
-                return entry;
-            }
-        }
-    }
-
-    return nullptr;
+    @return The pinned CacheEntry or nullptr if none was found. */
+HTTPCacheTable::CacheEntry *HTTPCacheTable::get_pinned_entry(int hash, const string &url) {
+    CacheEntry *entry = find_entry(hash, url);
+    if (entry)
+        entry->pin();
+    return entry;
 }
+
+void HTTPCacheTable::unpin_entry(CacheEntry *entry) { entry->unpin(); }
 
 /** Remove a CacheEntry. This means delete the entry's files on disk and free
     the CacheEntry object. The caller should null the entry's pointer in the
@@ -476,21 +480,28 @@ void HTTPCacheTable::remove_cache_entry(const HTTPCacheTable::CacheEntry *entry)
     DBG(cerr << "remove_cache_entry, current_size: " << get_current_size() << endl);
 }
 
-/** Find the CacheEntry for the given url and remove both its information in
-    the persistent store and the entry in d_cache_table. If \c url is not in
-    the cache, this method does nothing.
+/** Find the CacheEntry for the given url and take it out of d_cache_table.
+    If \c url is not in the cache, this method does nothing. This never waits
+    for readers (FR-009):
 
-    @param url Remove this URL's entry.
-    @exception InternalErr Thrown if the CacheEntry for \c url is locked. */
+    - If the entry isn't pinned, its files are removed and it is deleted now.
+    - If it is pinned, it is detached: new lookups no longer find it, but its
+      files stay (and still count toward the cache size) so its readers can
+      finish. uncouple_entry_from_data() removes it after the last release.
+
+    @param url Remove this URL's entry. */
 void HTTPCacheTable::remove_entry_from_cache_table(const string &url) {
     int hash = get_hash(url);
     auto &row = d_cache_table[hash];
     for (auto &entry : row) {
         if (entry && entry->url == url) {
-            entry->lock_write_response();
-            remove_cache_entry(entry);
-            entry->unlock_write_response();
-            delete entry;
+            if (entry->is_pinned()) {
+                entry->detached = true;
+                d_detached.push_back(entry);
+            } else {
+                remove_cache_entry(entry);
+                delete entry;
+            }
             entry = nullptr;
         }
     }
@@ -510,6 +521,9 @@ void HTTPCacheTable::delete_all_entries() {
         // Remove the null entries from the vector.
         row.erase(remove(row.begin(), row.end(), nullptr), row.end());
     }
+
+    // d_detached is left alone: a detached entry is always pinned, and its
+    // reader's release (uncouple_entry_from_data()) removes it.
 
     cache_index_delete();
 }
@@ -621,19 +635,26 @@ void HTTPCacheTable::parse_headers(HTTPCacheTable::CacheEntry *entry, unsigned l
 
 void HTTPCacheTable::bind_entry_to_data(HTTPCacheTable::CacheEntry *entry, FILE *body) {
     entry->hits++;                  // Mark hit
-    d_locked_entries[body] = entry; // record lock, see release_cached_r...
+    d_locked_entries[body] = entry; // see uncouple_entry_from_data()
 }
 
 void HTTPCacheTable::uncouple_entry_from_data(FILE *body) {
-    HTTPCacheTable::CacheEntry *entry = d_locked_entries[body];
-    if (!entry)
-        throw InternalErr("There is no cache entry for the response given.");
+    // Use find(), not operator[], which would insert a null entry for an unknown body.
+    auto it = d_locked_entries.find(body);
+    if (it == d_locked_entries.end())
+        throw InternalErr(__FILE__, __LINE__, "There is no cache entry for the response given.");
 
-    d_locked_entries.erase(body);
-    entry->unlock_read_response();
+    CacheEntry *entry = it->second;
+    d_locked_entries.erase(it);
+    entry->unpin();
 
-    if (entry->readers < 0)
-        throw InternalErr("An unlocked entry was released");
+    // A released entry stays in the cache (FR-008), unless it was replaced
+    // while pinned and this was its last reader.
+    if (entry->detached && !entry->is_pinned()) {
+        d_detached.erase(std::remove(d_detached.begin(), d_detached.end(), entry), d_detached.end());
+        remove_cache_entry(entry);
+        delete entry;
+    }
 }
 
 bool HTTPCacheTable::is_locked_read_responses() const { return !d_locked_entries.empty(); }
