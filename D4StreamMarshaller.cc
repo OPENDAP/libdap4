@@ -577,6 +577,13 @@ void D4StreamMarshaller::put_vector_part(char *val, unsigned int num, int width,
     }
 }
 
+void D4StreamMarshaller::put_complete() {
+#ifdef USE_POSIX_THREADS
+    assert(tm);
+    tm->wait();
+#endif
+}
+
 void D4StreamMarshaller::dump(ostream &strm) const {
     strm << DapIndent::LMarg << "D4StreamMarshaller::dump - (" << (void *)this << ")" << endl;
 }
