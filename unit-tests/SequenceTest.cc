@@ -163,7 +163,7 @@ public:
     CPPUNIT_TEST(ctor_test);
     CPPUNIT_TEST(assignment);
     CPPUNIT_TEST(copy_ctor);
-#if 0
+
     CPPUNIT_TEST(test_set_leaf_sequence);
     CPPUNIT_TEST(test_set_leaf_sequence2);
     CPPUNIT_TEST(test_set_leaf_sequence3);
@@ -171,11 +171,9 @@ public:
     CPPUNIT_TEST(intern_data_test1);
     CPPUNIT_TEST(intern_data_test2);
     CPPUNIT_TEST(intern_data_test3);
-#endif
 
     CPPUNIT_TEST_SUITE_END();
 
-#if 0
     // Tests for methods
     void intern_data_test1() {
         ConstraintEvaluator ce;
@@ -186,16 +184,15 @@ public:
 
             // Test the first value in the first four rows
             BaseType *btp = s->var_value(0, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32);
             btp = s->var_value(1, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1024);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1024);
             btp = s->var_value(2, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32768);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32768);
             btp = s->var_value(3, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1048576);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1048576);
             DBG(s->print_val(stdout));
-        }
-        catch (Error &e) {
+        } catch (Error &e) {
             cerr << e.get_error_message() << endl;
             CPPUNIT_ASSERT(!"Error in transfer_data_for_leaf_test1()");
         }
@@ -211,38 +208,37 @@ public:
 
             // Test the first value in the first four rows
             BaseType *btp = ss->var_value(0, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32);
             btp = ss->var_value(1, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1024);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1024);
             btp = ss->var_value(2, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32768);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32768);
             btp = ss->var_value(3, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1048576);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1048576);
 
             // Look at some values in the inner sequence
-            Sequence *sp = dynamic_cast<Sequence*>(ss->var_value(0, 1));
+            Sequence *sp = dynamic_cast<Sequence *>(ss->var_value(0, 1));
             CPPUNIT_ASSERT(sp);
             btp = sp->var_value(0, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32);
             btp = sp->var_value(1, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1024);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1024);
             btp = sp->var_value(2, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32768);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32768);
             btp = sp->var_value(3, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1048576);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1048576);
 
-            sp = dynamic_cast<Sequence*>(ss->var_value(3, 1));
+            sp = dynamic_cast<Sequence *>(ss->var_value(3, 1));
             CPPUNIT_ASSERT(sp);
             btp = sp->var_value(0, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32);
             btp = sp->var_value(1, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1024);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1024);
             btp = sp->var_value(2, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32768);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32768);
             btp = sp->var_value(3, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1048576);
-        }
-        catch (Error &e) {
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1048576);
+        } catch (Error &e) {
             cerr << e.get_error_message() << endl;
             CPPUNIT_ASSERT(!"Error in transfer_data_test2()");
         }
@@ -257,45 +253,44 @@ public:
             DBG(sss->print_val_by_rows(stdout, "", true, true));
             // Test the first value in the first four rows
             BaseType *btp = sss->var_value(0, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32);
             btp = sss->var_value(1, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1024);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1024);
             btp = sss->var_value(2, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32768);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32768);
             btp = sss->var_value(3, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1048576);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1048576);
 
             // Look at some values in the inner-most sequence (skip the middle
             // sequence since I don't have a value() accessor for that yet.
-            Sequence *sp = dynamic_cast<Sequence*>(sss->var_value(0, 1));
+            Sequence *sp = dynamic_cast<Sequence *>(sss->var_value(0, 1));
             CPPUNIT_ASSERT(sp);
-            Sequence *ssp = dynamic_cast<Sequence*>(sp->var_value(0, 1));
+            Sequence *ssp = dynamic_cast<Sequence *>(sp->var_value(0, 1));
             CPPUNIT_ASSERT(ssp);
 
             btp = ssp->var_value(0, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32);
             btp = ssp->var_value(1, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1024);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1024);
             btp = ssp->var_value(2, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32768);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32768);
             btp = ssp->var_value(3, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1048576);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1048576);
 
-            sp = dynamic_cast<Sequence*>(sss->var_value(3, 1));
+            sp = dynamic_cast<Sequence *>(sss->var_value(3, 1));
             CPPUNIT_ASSERT(sp);
-            ssp = dynamic_cast<Sequence*>(sp->var_value(3, 1));
+            ssp = dynamic_cast<Sequence *>(sp->var_value(3, 1));
             CPPUNIT_ASSERT(ssp);
 
             btp = ssp->var_value(0, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32);
             btp = ssp->var_value(1, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1024);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1024);
             btp = ssp->var_value(2, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 32768);
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 32768);
             btp = ssp->var_value(3, 0);
-            CPPUNIT_ASSERT(btp && dynamic_cast<Int32&>(*btp).value() == 1048576);
-        }
-        catch (Error &e) {
+            CPPUNIT_ASSERT(btp && dynamic_cast<Int32 &>(*btp).value() == 1048576);
+        } catch (Error &e) {
             cerr << e.get_error_message() << endl;
             CPPUNIT_ASSERT(!"Error in transfer_data_test3()");
         }
@@ -311,16 +306,15 @@ public:
 
             // Test the first value in the first four rows
             BaseType *btp = s->var_value(0, 0);
-            CPPUNIT_ASSERT(dynamic_cast<Int32&>(*btp).value() == 32);
+            CPPUNIT_ASSERT(dynamic_cast<Int32 &>(*btp).value() == 32);
             btp = s->var_value(1, 0);
-            CPPUNIT_ASSERT(dynamic_cast<Int32&>(*btp).value() == 1024);
+            CPPUNIT_ASSERT(dynamic_cast<Int32 &>(*btp).value() == 1024);
             btp = s->var_value(2, 0);
-            CPPUNIT_ASSERT(dynamic_cast<Int32&>(*btp).value() == 32768);
+            CPPUNIT_ASSERT(dynamic_cast<Int32 &>(*btp).value() == 32768);
             btp = s->var_value(3, 0);
-            CPPUNIT_ASSERT(dynamic_cast<Int32&>(*btp).value() == 1048576);
+            CPPUNIT_ASSERT(dynamic_cast<Int32 &>(*btp).value() == 1048576);
             DBG(s->print_val(stdout));
-        }
-        catch (Error &e) {
+        } catch (Error &e) {
             cerr << e.get_error_message() << endl;
             CPPUNIT_ASSERT(!"Error in transfer_data_for_leaf_test()");
         }
@@ -328,13 +322,12 @@ public:
 
     void test_set_leaf_sequence3() {
         // Test for the rejection of a Sequence with two sequences in it.
-        sss->add_var_nocopy(ss);
+        sss->add_var(ss);
         sss->set_send_p(true);
         try {
             sss->set_leaf_sequence(1);
             CPPUNIT_ASSERT(!"Should have thrown Error");
-        }
-        catch (Error &e) {
+        } catch (Error &e) {
             cerr << e.get_error_message() << endl;
             CPPUNIT_ASSERT("Caught Error");
         }
@@ -342,24 +335,24 @@ public:
 
     void test_set_leaf_sequence2() {
         // Three level sequence
-        sss->set_send_p(true);// set send_p for whole seq
+        sss->set_send_p(true); // set send_p for whole seq
         // Now the lowest sequence is not longer to be sent. The middle sequence
         // is the lowest with fields to be sent and so should be the leaf.
         Sequence::Vars_iter i = sss->var_begin();
-        Sequence *inner = dynamic_cast<Sequence*>(*++i);
+        Sequence *inner = dynamic_cast<Sequence *>(*++i);
         i = inner->var_begin();
-        inner = dynamic_cast<Sequence*>(*++i);
-        inner->set_send_p(false);// now clear send_p for the inner most seq
+        inner = dynamic_cast<Sequence *>(*++i);
+        inner->set_send_p(false); // now clear send_p for the inner most seq
         sss->set_leaf_sequence(1);
 
         CPPUNIT_ASSERT(!sss->is_leaf_sequence());
 
         i = sss->var_begin();
-        inner = dynamic_cast<Sequence*>(*++i);
+        inner = dynamic_cast<Sequence *>(*++i);
         CPPUNIT_ASSERT(inner && inner->is_leaf_sequence());
 
         i = inner->var_begin();
-        Sequence *inner2 = dynamic_cast<Sequence*>(*++i);
+        Sequence *inner2 = dynamic_cast<Sequence *>(*++i);
         CPPUNIT_ASSERT(inner2 && !inner2->is_leaf_sequence());
     }
 
@@ -375,7 +368,7 @@ public:
         CPPUNIT_ASSERT(!ss->is_leaf_sequence());
         // add_var_nocopy() _copies_ the object, so ps should not be used here.
         Sequence::Vars_iter i = ss->var_begin();
-        Sequence *inner = dynamic_cast<Sequence*>(*++i);
+        Sequence *inner = dynamic_cast<Sequence *>(*++i);
         CPPUNIT_ASSERT(inner->type() == dods_sequence_c && inner->is_leaf_sequence());
 
         // Three level sequence
@@ -384,17 +377,16 @@ public:
         CPPUNIT_ASSERT(!sss->is_leaf_sequence());
 
         i = sss->var_begin();
-        inner = dynamic_cast<Sequence*>(*++i);
+        inner = dynamic_cast<Sequence *>(*++i);
         CPPUNIT_ASSERT(inner && !inner->is_leaf_sequence());
 
         i = inner->var_begin();
-        Sequence *inner2 = dynamic_cast<Sequence*>(*++i);
+        Sequence *inner2 = dynamic_cast<Sequence *>(*++i);
         CPPUNIT_ASSERT(inner2 && inner2->is_leaf_sequence());
     }
-#endif
 
     void assignment() {
-        Sequence ts2 = *s;
+        TestSequence ts2 = *s;
         DBG(cerr << "ts2: " << ts2.toString() << endl);
         CPPUNIT_ASSERT(re_match(s_regex, ts2.toString()));
     }
@@ -405,7 +397,7 @@ public:
     }
 
     void copy_ctor() {
-        Sequence s2 = *s;
+        TestSequence s2 = *s;
         CPPUNIT_ASSERT(re_match(s_regex, s2.toString()));
     }
 };

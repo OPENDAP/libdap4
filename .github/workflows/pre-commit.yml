@@ -11,7 +11,10 @@ jobs:
     steps:
       - uses: actions/checkout@v3
       - uses: actions/setup-python@v3
-      - uses: pre-commit/action@v3.0.1
+      # I found the hash, which is more secure to use, via
+      # gh api repos/pre-commit/action/git/ref/tags/v3.0.1 --jq '.object.sha'
+      # jhrg 12/22/2026
+      - uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
         with:
           extra_args: --all-files
         continue-on-error: false
