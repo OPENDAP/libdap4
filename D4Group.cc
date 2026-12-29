@@ -553,6 +553,13 @@ void D4Group::serialize(D4StreamMarshaller &m, DMR &dmr, bool filter) {
     for (auto g : d_groups) {
         g->serialize(m, dmr, filter);
     }
+
+    // If this is the root group we need to ensure the writes are complete.
+    // Waiting ensures that post-serialize manipulations to the marshaller
+    // stream do not corrupt the serialized data.
+    if (dmr.root() == this) {
+        m.put_complete();
+    }
 }
 
 void D4Group::deserialize(D4StreamUnMarshaller &um, DMR &dmr) {

@@ -10,7 +10,7 @@
 # virt: lxd             # use a lxd container
 # arch: amd64           # optional, this is the default, routes to a full VM
 # os: linux             # optional, this is the default
-dist: focal # xenial (Ubuntu 16) is the default; focal is Ubuntu 20; jammy is Ubuntu 22
+dist: noble # focal (default) is Ubuntu 20; jammy is 22; noble is 24
 
 vm:
   size: 2x-large
@@ -52,6 +52,7 @@ addons:
       - libcppunit-dev
       # - gcovr Later we force version 8.2. Using apt install 4.2 which has bugs. jhrg 7/16/26
       - libfl-dev # needed for focal, but not xenial. jhrg 1/18/24
+      - libtirpc-dev # needed for jammy. jhrg 12/29/26
       - libtool-bin
       - ccache
 
@@ -149,7 +150,6 @@ jobs:
       script:
         - echo "------  BEGIN scan  ---------------------------------------------------------"
         # SonarScan wants Java-21
-        # sudo apt-get update
         - sudo apt-get install -y openjdk-21-jdk
         - export JAVA_HOME="/usr/lib/jvm/java-21-openjdk-amd64"
         - export PATH="$JAVA_HOME/bin:$PATH"

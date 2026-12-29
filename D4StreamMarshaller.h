@@ -196,6 +196,9 @@ public:
     /// @brief Does nothing in DAP4
     void put_vector_end() override {}
 
+    /// @brief Complete any async puts(writes) that are in progress.
+    void put_complete();
+
     void dump(std::ostream &strm) const override;
 
 private:
