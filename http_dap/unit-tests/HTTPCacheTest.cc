@@ -841,7 +841,7 @@ public:
         auto work = [cp, url, readers, reads, writes]() {
             vector<future<void>> threads;
             for (int r = 0; r < readers; ++r) {
-                threads.emplace_back(async(launch::async, [cp, url, reads]() {
+                threads.emplace_back(async(launch::async, [cp, url, reads, writes]() {
                     for (int i = 0; i < reads; ++i) {
                         vector<string> h;
                         FILE *body = cp->get_cached_response(url, h);
@@ -849,7 +849,11 @@ public:
                         string text = read_all(body);
                         cp->release_cached_response(body);
                         fclose(body);
-                        CPPUNIT_ASSERT(text.compare(0, 5, "body-") == 0);
+                        // The text must be exactly one whole body, "body-0" through "body-<writes>".
+                        bool whole_body = false;
+                        for (int k = 0; k <= writes && !whole_body; ++k)
+                            whole_body = (text == "body-" + to_string(k));
+                        CPPUNIT_ASSERT_MESSAGE("Partial or mixed body: '" + text + "'", whole_body);
                     }
                 }));
             }
