@@ -12,4 +12,5 @@ Requires: libdap
 Libs: -L${libdir} -ldapclient
 Libs.private: @curlprivatelibs@
 Requires.private: @curlprivatereq@
+# See comment in libdap.pc. jhrg 12/30/26
 Cflags: -I${includedir}/libdap -I${includedir}

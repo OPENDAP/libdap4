@@ -10,4 +10,5 @@ Description: Server side of the OPeNDAP C++ implementation of the Data Access Pr
 Version: @VERSION@
 Requires: libdap
 Libs: -L${libdir} -ldapserver
+# See comment in libdap.pc. jhrg 12/30/26
 Cflags: -I${includedir}/libdap -I${includedir}

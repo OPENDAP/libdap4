@@ -11,4 +11,6 @@ Version: @VERSION@
 Libs: -L${libdir} -ldap @TIRPC_LIBS@
 Libs.private:  @xmlprivatelibs@ @PTHREAD_LIBS@
 Requires.private: @xmlprivatereq@
+# Keeping -I${includedir}/libdap below even though it's a dubious practice.
+# Removing that now could break existing code. jhrg 12/30/26
 Cflags: -I${includedir}/libdap -I${includedir} @TIRPC_CFLAGS@
