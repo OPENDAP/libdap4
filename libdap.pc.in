@@ -11,4 +11,4 @@ Version: @VERSION@
 Libs: -L${libdir} -ldap @TIRPC_LIBS@
 Libs.private:  @xmlprivatelibs@ @PTHREAD_LIBS@
 Requires.private: @xmlprivatereq@
-Cflags: -I${includedir}/libdap @TIRPC_CFLAGS@
+Cflags: -I${includedir}/libdap -I${includedir} @TIRPC_CFLAGS@

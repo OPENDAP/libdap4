@@ -12,4 +12,4 @@ Requires: libdap
 Libs: -L${libdir} -ldapclient
 Libs.private: @curlprivatelibs@
 Requires.private: @curlprivatereq@
-Cflags: -I${includedir}/libdap
+Cflags: -I${includedir}/libdap -I${includedir}
