@@ -9,6 +9,6 @@ Name: @PACKAGE@
 Description: Common items for the OPeNDAP C++ implementation of the Data Access Protocol
 Version: @VERSION@
 Libs: -L${libdir} -ldap
-Libs.private:  @xmlprivatelibs@ @PTHREAD_LIBS@
+Libs.private:  @xmlprivatelibs@ @PTHREAD_LIBS@ @TIRPC_LIBS@
 Requires.private: @xmlprivatereq@
-Cflags: -I${includedir}/libdap
+Cflags: -I${includedir}/libdap @TIRPC_CFLAGS@
