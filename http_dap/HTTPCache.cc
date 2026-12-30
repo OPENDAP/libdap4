@@ -690,7 +690,7 @@ vector<string> HTTPCache::get_cache_control() const { return d_cache_control; }
     @note This is really here for testing purposes. It is not used by the
     HTTPCache class. Even when it returns true, the response may not be
     in the cache. It is possible that the response was removed from the
-    cache after the entry is unlocked but before the method returns.
+    cache after this method returns.
 
     @param url The url to look for.
     @return True if \c url is found, otherwise False. */
@@ -698,13 +698,7 @@ vector<string> HTTPCache::get_cache_control() const { return d_cache_control; }
 bool HTTPCache::is_url_in_cache(const string &url) {
     lock_guard<mutex> lock{d_cache_mutex};
 
-    HTTPCacheTable::CacheEntry *entry = d_http_cache_table->get_read_locked_entry_from_cache_table(url);
-
-    if (entry) {
-        entry->unlock_read_response();
-        return true;
-    }
-    return false;
+    return d_http_cache_table->find_entry(url) != nullptr;
 }
 
 /** Is the header a hop by hop header? If so, we're not supposed to store it
@@ -910,35 +904,37 @@ bool HTTPCache::cache_response(const string &url, time_t request_time, const vec
     // This does nothing if url is not already in the cache. It's
     // more efficient to do this than to first check and see if the entry
     // exists. 10/10/02 jhrg
+    // If the old entry is in use, this detaches it rather than waiting for
+    // its readers; they keep reading the old body file (FR-007, FR-009).
     d_http_cache_table->remove_entry_from_cache_table(url);
-    auto *entry = new HTTPCacheTable::CacheEntry(url);
-    entry->lock_write_response();
+
+    // No other code can see the new entry until add_entry_to_cache_table(),
+    // so it needs no pin. The table owns it once it is added.
+    unique_ptr<HTTPCacheTable::CacheEntry> entry(new HTTPCacheTable::CacheEntry(url));
 
     try {
-        d_http_cache_table->parse_headers(entry, d_max_entry_size, headers); // etag, lm, date, age, expires, max_age.
+        d_http_cache_table->parse_headers(entry.get(), d_max_entry_size,
+                                          headers); // etag, lm, date, age, expires, max_age.
         if (entry->is_no_cache()) {
-            DBG(cerr << "Not cache-able; deleting HTTPCacheTable::CacheEntry: " << entry << "(" << url << ")" << endl);
-            entry->unlock_write_response();
-            delete entry;
+            DBG(cerr << "Not cache-able; deleting HTTPCacheTable::CacheEntry: " << entry.get() << "(" << url << ")"
+                     << endl);
             return false;
         }
 
         // corrected_initial_age, freshness_lifetime, response_time.
-        d_http_cache_table->calculate_time(entry, d_default_expiration, request_time);
+        d_http_cache_table->calculate_time(entry.get(), d_default_expiration, request_time);
 
-        d_http_cache_table->create_location(entry); // cachename, cache_body_fd
+        d_http_cache_table->create_location(entry.get()); // cachename, cache_body_fd
         // move these write function to cache table
         entry->set_size(write_body(entry->get_cachename(), body));
         write_metadata(entry->get_cachename(), headers);
-        d_http_cache_table->add_entry_to_cache_table(entry);
-        entry->unlock_write_response();
+        d_http_cache_table->add_entry_to_cache_table(entry.get());
+        entry.release(); // The table owns it now.
     } catch (const ResponseTooBigErr &e) {
         // Oops. Bummer. Clean up and exit.
         DBG(cerr << e.get_error_message() << endl);
         remove(entry->get_cachename().c_str());
         remove(string(entry->get_cachename() + CACHE_META).c_str());
-        entry->unlock_write_response();
-        delete entry;
         return false;
     }
 
@@ -964,44 +960,35 @@ bool HTTPCache::cache_response(const string &url, time_t request_time, const vec
     Cache-Control max-age or Expires header(s). Note that a 'Cache-Control:
     max-age' header overrides an Expires header (Sec 14.9.3).
 
-    This method locks the cache interface and the cache entry.
+    This method locks the cache interface.
 
     @param url Get the HTTPCacheTable::CacheEntry for this URL.
     @return A vector of strings, one request header per string.
     @exception Error Thrown if the \e url is not in the cache. */
 
 vector<string> HTTPCache::get_conditional_request_headers(const string &url) {
-
-    HTTPCacheTable::CacheEntry *entry = nullptr;
     vector<string> headers;
 
     lock_guard<mutex> lock{d_cache_mutex};
     mp_lock_guard read_lock{d_cache_lock_fd, mp_lock_guard::operation::read}; // Blocks until the lock is acquired.
 
-    try {
-        entry = d_http_cache_table->get_read_locked_entry_from_cache_table(url);
-        if (!entry)
-            throw Error(internal_error, "There is no cache entry for the URL: " + url);
+    // Only reads fields while holding d_cache_mutex, so no pin is needed.
+    const HTTPCacheTable::CacheEntry *entry = d_http_cache_table->find_entry(url);
+    if (!entry)
+        throw Error(internal_error, "There is no cache entry for the URL: " + url);
 
-        if (!entry->get_etag().empty())
-            headers.push_back(string("If-None-Match: ") + entry->get_etag());
+    if (!entry->get_etag().empty())
+        headers.push_back(string("If-None-Match: ") + entry->get_etag());
 
-        if (entry->get_lm() > 0) {
-            time_t lm = entry->get_lm();
-            headers.push_back(string("If-Modified-Since: ") + date_time_str(&lm));
-        } else if (entry->get_max_age() > 0) {
-            time_t max_age = entry->get_max_age();
-            headers.push_back(string("If-Modified-Since: ") + date_time_str(&max_age));
-        } else if (entry->get_expires() > 0) {
-            time_t expires = entry->get_expires();
-            headers.push_back(string("If-Modified-Since: ") + date_time_str(&expires));
-        }
-        entry->unlock_read_response();
-    } catch (...) {
-        if (entry) {
-            entry->unlock_read_response();
-        }
-        throw;
+    if (entry->get_lm() > 0) {
+        time_t lm = entry->get_lm();
+        headers.push_back(string("If-Modified-Since: ") + date_time_str(&lm));
+    } else if (entry->get_max_age() > 0) {
+        time_t max_age = entry->get_max_age();
+        headers.push_back(string("If-Modified-Since: ") + date_time_str(&max_age));
+    } else if (entry->get_expires() > 0) {
+        time_t expires = entry->get_expires();
+        headers.push_back(string("If-Modified-Since: ") + date_time_str(&expires));
     }
 
     return headers;
@@ -1019,70 +1006,62 @@ struct HeaderLess {
     provides a way to merge response headers returned from a conditional GET
     request, for the given URL, with those already present.
 
-    This method locks the class' interface and the cache entry.
+    This method locks the class' interface. It doesn't wait for readers of
+    the entry (FR-009): readers copied the headers when they got the response,
+    and the body file isn't changed (FR-007).
 
     @param url Update the meta data for this cache entry.
     @param request_time The time (Unix time, seconds since 1 Jan 1970) that
     the conditional request was made.
     @param headers New headers, one header per string, returned in the
     response.
-    @exception Error Thrown if the \c url is not in the cache. */
+    @exception Error Thrown if the \c url is not in the cache.
+    @exception InternalErr Thrown if the entry's meta data can't be read or written. */
 
 void HTTPCache::update_response(const string &url, time_t request_time, const vector<string> &headers) {
-    HTTPCacheTable::CacheEntry *entry = nullptr;
+    lock_guard<mutex> lock{d_cache_mutex};
+    mp_lock_guard write_lock{d_cache_lock_fd, mp_lock_guard::operation::write}; // Blocks until the lock is acquired.
 
-    try {
-        lock_guard<mutex> lock{d_cache_mutex};
-        mp_lock_guard write_lock{d_cache_lock_fd,
-                                 mp_lock_guard::operation::write}; // Blocks until the lock is acquired.
+    HTTPCacheTable::CacheEntry *entry = d_http_cache_table->find_entry(url);
+    if (!entry)
+        throw Error(internal_error, "There is no cache entry for the URL: " + url);
 
-        entry = d_http_cache_table->get_write_locked_entry_from_cache_table(url);
-        if (!entry)
-            throw Error(internal_error, "There is no cache entry for the URL: " + url);
+    // Merge the new headers with the exiting HTTPCacheTable::CacheEntry object.
+    d_http_cache_table->parse_headers(entry, d_max_entry_size, headers);
 
-        // Merge the new headers with the exiting HTTPCacheTable::CacheEntry object.
-        d_http_cache_table->parse_headers(entry, d_max_entry_size, headers);
+    // Update corrected_initial_age, freshness_lifetime, response_time.
+    d_http_cache_table->calculate_time(entry, d_default_expiration, request_time);
 
-        // Update corrected_initial_age, freshness_lifetime, response_time.
-        d_http_cache_table->calculate_time(entry, d_default_expiration, request_time);
+    // Merge the new headers with those in the persistent store. How:
+    // Load the new headers into a set, then merge the old headers. Since
+    // set<> ignores duplicates, old headers with the same name as a new
+    // header will go into the bit bucket. Define a special compare
+    // functor to make sure that headers are compared using only their
+    // name and not their value too.
+    set<string, HeaderLess> merged_headers;
 
-        // Merge the new headers with those in the persistent store. How:
-        // Load the new headers into a set, then merge the old headers. Since
-        // set<> ignores duplicates, old headers with the same name as a new
-        // header will go into the bit bucket. Define a special compare
-        // functor to make sure that headers are compared using only their
-        // name and not their value too.
-        set<string, HeaderLess> merged_headers;
+    // Load in the new headers
+    copy(headers.begin(), headers.end(), inserter(merged_headers, merged_headers.begin()));
 
-        // Load in the new headers
-        copy(headers.begin(), headers.end(), inserter(merged_headers, merged_headers.begin()));
+    // Get the old headers and load them in.
+    vector<string> old_headers;
+    read_metadata(entry->get_cachename(), old_headers);
+    copy(old_headers.begin(), old_headers.end(), inserter(merged_headers, merged_headers.begin()));
 
-        // Get the old headers and load them in.
-        vector<string> old_headers;
-        read_metadata(entry->get_cachename(), old_headers);
-        copy(old_headers.begin(), old_headers.end(), inserter(merged_headers, merged_headers.begin()));
+    // Read the values back out. Use reverse iterators with back_inserter
+    // to preserve header order. NB: vector<> does not support push_front
+    // so we can't use front_inserter(). 01/09/03 jhrg
+    vector<string> result;
+    copy(merged_headers.rbegin(), merged_headers.rend(), back_inserter(result));
 
-        // Read the values back out. Use reverse iterators with back_inserter
-        // to preserve header order. NB: vector<> does not support push_front
-        // so we can't use front_inserter(). 01/09/03 jhrg
-        vector<string> result;
-        copy(merged_headers.rbegin(), merged_headers.rend(), back_inserter(result));
-
-        write_metadata(entry->get_cachename(), result);
-        entry->unlock_write_response();
-    } catch (...) {
-        if (entry) {
-            entry->unlock_read_response();
-        }
-        throw;
-    }
+    write_metadata(entry->get_cachename(), result);
 }
 
 /** Look in the cache and return the status (validity) of the cached
     response. This method should be used to determine if a cached response
     requires validation.
 
-    This method locks the class' interface and the cache entry.
+    This method locks the class' interface.
 
     @param url Find the cached response associated with this URL.
     @return True indicates that the response can be used, False indicates
@@ -1090,68 +1069,50 @@ void HTTPCache::update_response(const string &url, time_t request_time, const ve
     @exception Error Thrown if the URL's response is not in the cache. */
 
 bool HTTPCache::is_url_valid(const string &url) {
-
-    bool freshness;
-    HTTPCacheTable::CacheEntry *entry = nullptr;
-
-    try {
-        if (d_always_validate) {
-            return false; // force re-validation.
-        }
-
-        lock_guard<mutex> lock{d_cache_mutex};
-        mp_lock_guard read_lock{d_cache_lock_fd, mp_lock_guard::operation::read}; // Blocks until the lock is acquired.
-
-        entry = d_http_cache_table->get_read_locked_entry_from_cache_table(url);
-        if (!entry)
-            throw Error(internal_error, "There is no cache entry for the URL: " + url);
-
-        // If we supported range requests, we'd need code here to check if
-        // there was only a partial response in the cache. 10/02/02 jhrg
-
-        // In case this entry is of type "must-revalidate" then we consider it
-        // invalid.
-        if (entry->get_must_revalidate()) {
-            entry->unlock_read_response();
-            return false;
-        }
-
-        time_t resident_time = time(nullptr) - entry->get_response_time();
-        time_t current_age = entry->get_corrected_initial_age() + resident_time;
-
-        // Check that the max-age, max-stale, and min-fresh directives
-        // given in the request cache control header is followed.
-        if (d_max_age >= 0 && current_age > d_max_age) {
-            entry->unlock_read_response();
-            return false;
-        }
-        if (d_min_fresh >= 0 && entry->get_freshness_lifetime() < current_age + d_min_fresh) {
-            entry->unlock_read_response();
-            return false;
-        }
-
-        freshness = (entry->get_freshness_lifetime() + (d_max_stale >= 0 ? d_max_stale : 0) > current_age);
-        entry->unlock_read_response();
-    } catch (...) {
-        if (entry) {
-            entry->unlock_read_response();
-        }
-        throw;
+    if (d_always_validate) {
+        return false; // force re-validation.
     }
 
-    return freshness;
+    lock_guard<mutex> lock{d_cache_mutex};
+    mp_lock_guard read_lock{d_cache_lock_fd, mp_lock_guard::operation::read}; // Blocks until the lock is acquired.
+
+    // Only reads fields while holding d_cache_mutex, so no pin is needed.
+    const HTTPCacheTable::CacheEntry *entry = d_http_cache_table->find_entry(url);
+    if (!entry)
+        throw Error(internal_error, "There is no cache entry for the URL: " + url);
+
+    // If we supported range requests, we'd need code here to check if
+    // there was only a partial response in the cache. 10/02/02 jhrg
+
+    // In case this entry is of type "must-revalidate" then we consider it
+    // invalid.
+    if (entry->get_must_revalidate())
+        return false;
+
+    time_t resident_time = time(nullptr) - entry->get_response_time();
+    time_t current_age = entry->get_corrected_initial_age() + resident_time;
+
+    // Check that the max-age, max-stale, and min-fresh directives
+    // given in the request cache control header is followed.
+    if (d_max_age >= 0 && current_age > d_max_age)
+        return false;
+
+    if (d_min_fresh >= 0 && entry->get_freshness_lifetime() < current_age + d_min_fresh)
+        return false;
+
+    return (entry->get_freshness_lifetime() + (d_max_stale >= 0 ? d_max_stale : 0) > current_age);
 }
 
 /** Get information from the cache. For a given URL, get the headers, cache
     object name and body
     stored in the cache. Note that this method increments the hit counter for
-    <code>url</code>'s entry and \e locks that entry. To release the lock,
-    the method release_cached_response() \e must be called. Methods that
-    block on a locked entry are: get_conditional_request_headers(),
-    update_response() and is_url_valid(). In addition, purge_cache() throws
-    Error if it's called and any entries are locked. The garbage collection
-    system will not reclaim locked entries (but works fine when some entries
-    are locked).
+    <code>url</code>'s entry and \e pins that entry. To release it,
+    release_cached_response() \e must be called; any thread may call it. While
+    an entry is pinned it is never deleted and its body file is never changed
+    (FR-007): garbage collection skips it and purge_cache() throws Error. No
+    method waits for a pinned entry: cache_response() replaces it with a new
+    file and update_response() rewrites only its meta data (FR-009). After the
+    last release the entry stays in the cache (FR-008).
 
     This method locks the class' interface AND it read locks the cache. The
     cache will remain read locked until release_cached_response() is called.
@@ -1175,13 +1136,15 @@ FILE *HTTPCache::get_cached_response(const string &url, vector<string> &headers,
     FILE *body = nullptr;
     HTTPCacheTable::CacheEntry *entry = nullptr;
 
+    // Hold d_cache_mutex for the catch block too: it unpins the entry.
+    lock_guard<mutex> lock{d_cache_mutex};
+
     try {
-        lock_guard<mutex> lock{d_cache_mutex};
         mp_lock_guard read_lock{d_cache_lock_fd, mp_lock_guard::operation::read}; // Blocks until the lock is acquired.
 
         DBG(cerr << "Getting the cached response for " << url << endl);
 
-        entry = d_http_cache_table->get_read_locked_entry_from_cache_table(url);
+        entry = d_http_cache_table->get_pinned_entry(url);
         if (!entry) {
             return nullptr;
         }
@@ -1204,6 +1167,9 @@ FILE *HTTPCache::get_cached_response(const string &url, vector<string> &headers,
     } catch (...) {
         if (body != nullptr)
             fclose(body);
+        // The body was never bound, so undo the pin here (BUG-001).
+        if (entry != nullptr)
+            d_http_cache_table->unpin_entry(entry);
         throw;
     }
 

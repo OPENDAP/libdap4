@@ -25,8 +25,9 @@
 #ifndef _http_cache_table_h
 #define _http_cache_table_h
 
+#include <cstdio>
+#include <ctime>
 #include <map>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -50,32 +51,33 @@ int get_hash(const std::string &url);
 
 /** The table of entries in the client-side cache. This class maintains a table
  of CacheEntries, where one instance of CacheEntry is made for
- each item in the cache. When an item is accessed it is either
- locked for reading or writing. When locked for reading the entry is
- recorded on a list of read-locked entries. The caller must explicitly
- free the entry for it to be removed from this list (which is the only
- way it can be opened for writing). An entry can be accessed by multiple
- readers but only one writer.
+ each item in the cache.
 
- @note The CacheEntry class used to contain a lock that was used to ensure
- that the entry was locked during any changes to any of its fields. That
- has been removed - its now the responsibility of the caller. This change
- was made because it's likely the caller will need to lock all of the methods
- that operate on a CacheEntry anyway, so the CacheEntry-specific lock was
- redundant. */
+ @note Thread safety: this class and its CacheEntry objects have no locks of
+ their own. Every call into them must be made while holding
+ HTTPCache::d_cache_mutex. HTTPCache's public methods all do that.
+
+ Entry lifecycle (FR-007, FR-008, FR-009):
+ - A reader that gets a response body 'pins' its entry
+   (get_pinned_entry() + bind_entry_to_data()) until it releases the body
+   (uncouple_entry_from_data()). Any thread may release it.
+ - A pinned entry is never deleted and its body file is never changed. GC
+   skips it, and HTTPCache::purge_cache() refuses to run.
+ - Releasing an entry never deletes it; it stays until GC or a purge removes
+   it. The one exception is a 'detached' entry, below.
+ - Replacing a pinned entry (remove_entry_from_cache_table()) doesn't wait:
+   the entry is taken out of the table and 'detached', and its files are
+   removed when its last reader releases it. The replacement uses a new file. */
 class HTTPCacheTable {
 public:
     /** A struct used to store information about responses in the
      cache's volatile memory.
 
-     About entry locking: An entry is locked using both a mutex and a
-     counter. The counter keeps track of how many clients are accessing a
-     given entry while the mutex provides a guarantee that updates to the
-     counter are MT-safe. In addition, the HTTPCacheTable object maintains a
-     map which binds the FILE* returned to a client with a given entry.
-     This way the client can tell the HTTPCacheTable object that it is done
-     with <code>FILE *response</code> and the class can arrange to update
-     the lock counter and mutex. */
+     About pinning: \c readers counts the clients that hold an open body for
+     this entry. The HTTPCacheTable object keeps a map that binds each FILE*
+     returned to a client to its entry, so the client can say it is done with
+     <code>FILE *response</code> and the table can unpin the entry. All access
+     requires HTTPCache::d_cache_mutex (see HTTPCacheTable). */
     struct CacheEntry {
     private:
         std::string url; // Location
@@ -100,10 +102,14 @@ public:
         bool must_revalidate = false;
         bool no_cache = false; // This field is not saved in the index.
 
-        int readers = 0;
-        std::mutex d_readers_lock;
-        std::mutex d_response_read_lock;  // set if being read
-        std::mutex d_response_write_lock; // set if being written
+        int readers = 0;       // Number of clients with an open body for this entry.
+        bool detached = false; // Replaced while pinned; no longer in the table.
+
+        /// Record one more reader.
+        void pin() { ++readers; }
+
+        /// Record that a reader is done. @exception InternalErr if no reader holds the entry.
+        void unpin();
 
         // Allow HTTPCacheTable methods access and the test class, too
         friend class HTTPCacheTable;
@@ -149,36 +155,8 @@ public:
         /** @brief Returns `no-cache` directive state. */
         bool is_no_cache() const { return no_cache; }
 
-        /** @brief Acquires read lock accounting for concurrent readers. */
-        void lock_read_response() {
-            // if the response_lock cannot be acquired, it might be a reader or a writer. If it is a writer, then
-            // we need to wait for the writer to finish. If it is a reader, then we don't care and increment the
-            // reader count.
-            if (d_response_read_lock.try_lock()) {
-                d_response_write_lock.lock();
-                d_response_write_lock.unlock();
-            }
-            std::lock_guard<std::mutex> lock(d_readers_lock);
-            readers++; // Record number of readers
-        }
-
-        /** @brief Releases a previously acquired read lock. */
-        void unlock_read_response() {
-            std::lock_guard<std::mutex> lock(d_readers_lock);
-            readers--;
-            if (readers == 0) {
-                d_response_read_lock.unlock();
-            }
-        }
-
-        /** @brief Acquires exclusive write lock for this entry. */
-        void lock_write_response() { std::lock(d_response_read_lock, d_response_write_lock); }
-
-        /** @brief Releases exclusive write lock for this entry. */
-        void unlock_write_response() {
-            d_response_read_lock.unlock();
-            d_response_write_lock.unlock();
-        }
+        /** @brief Returns true while at least one reader holds this entry's body. */
+        bool is_pinned() const { return readers > 0; }
 
         CacheEntry() = default;
 
@@ -209,14 +187,21 @@ private:
     std::string d_cache_index;
     int d_new_entries = 0;
 
+    // Open response bodies and the (pinned) entries they belong to.
     std::map<FILE *, HTTPCacheTable::CacheEntry *> d_locked_entries;
 
-    CacheEntry *get_read_locked_entry_from_cache_table(int hash, const std::string &url);
+    // Entries replaced while pinned. They're out of d_cache_table, and are
+    // deleted (with their files) when their last reader releases them.
+    std::vector<CacheEntry *> d_detached;
+
+    CacheEntry *find_entry(int hash, const std::string &url);
+    CacheEntry *get_pinned_entry(int hash, const std::string &url);
     bool cache_index_delete();
     bool cache_index_read();
     CacheEntry *cache_index_parse_line(const char *line);
     std::string create_hash_directory(int hash);
     void remove_cache_entry(const HTTPCacheTable::CacheEntry *entry);
+    void delete_detached_entries();
 
 public:
     /**
@@ -259,8 +244,29 @@ public:
     void cache_index_write();
     void remove_entry_from_cache_table(const std::string &url);
 
-    CacheEntry *get_read_locked_entry_from_cache_table(const std::string &url);
-    CacheEntry *get_write_locked_entry_from_cache_table(const std::string &url);
+    /**
+     * @brief Looks up the entry for \c url without pinning it.
+     * @param url Look for this URL.
+     * @return The entry, owned by the table, or nullptr. Valid only while the
+     * caller holds HTTPCache::d_cache_mutex.
+     */
+    CacheEntry *find_entry(const std::string &url);
+
+    /**
+     * @brief Looks up the entry for \c url and pins it.
+     * @param url Look for this URL.
+     * @return The pinned entry, owned by the table, or nullptr. The caller must
+     * either bind it to a body with bind_entry_to_data() (and later release
+     * it with uncouple_entry_from_data()) or call unpin_entry().
+     */
+    CacheEntry *get_pinned_entry(const std::string &url);
+
+    /**
+     * @brief Undoes get_pinned_entry() for an entry that was never bound to a body.
+     * @param entry A pinned entry.
+     * @exception InternalErr if \c entry is not pinned.
+     */
+    void unpin_entry(CacheEntry *entry);
 
     void calculate_time(HTTPCacheTable::CacheEntry *entry, int default_expiration, time_t request_time);
     void parse_headers(HTTPCacheTable::CacheEntry *entry, unsigned long max_entry_size,
@@ -268,74 +274,24 @@ public:
 
     // These should move back to HTTPCache
     /**
-     * @brief Associates an open response stream with a read-locked cache entry.
-     * @param entry Cache entry that owns the response body.
+     * @brief Records that \c body is an open response for the pinned \c entry, and counts a hit.
+     * @param entry Pinned cache entry that owns the response body.
      * @param body Open response stream.
      */
     void bind_entry_to_data(CacheEntry *entry, FILE *body);
     /**
-     * @brief Removes a response-stream to cache-entry association.
-     * @param body Open response stream previously bound to an entry.
+     * @brief Releases the reader that holds \c body and unpins its entry.
+     *
+     * The entry stays in the cache unless it was detached (replaced while
+     * pinned) and this was its last reader; then its files and the entry are removed.
+     * @param body Open response stream previously bound to an entry. Not closed here.
+     * @exception InternalErr if \c body is not bound to an entry (e.g. released twice).
      */
     void uncouple_entry_from_data(FILE *body);
 
-    /** @brief Returns true if any responses are currently read-locked. */
+    /** @brief Returns true if any responses are currently in use (pinned). */
     bool is_locked_read_responses() const;
 };
-
-#if 0
-/**
- * This class is used to guard a cache entry. Initialize an instance with a
- * locked CacheEntry* and provide the kind of lock (read or write) already
- * set on the object. When the guard instance goes out of scope, it will unlock
- * the CacheEntry.
- *
- * The release() method can be used to release the guard before it goes out of scope,
- * for those cases where the client will unlock the entry itself.
- */
-class cache_entry_guard {
-public:
-    enum class operation { read, write };
-
-private:
-    operation d_op;
-    HTTPCacheTable::CacheEntry *d_entry;
-    bool d_managed = true;    // Use this so instances can go out of scope without releasing the lock.
-    bool d_delete_after_unlock = false;
-public:
-    cache_entry_guard() = delete;
-
-    cache_entry_guard(const cache_entry_guard &) = delete;
-
-    cache_entry_guard &operator=(const cache_entry_guard &) = delete;
-
-    HTTPCacheTable::CacheEntry* &operator->() {
-        return d_entry;
-    }
-
-    /// @brief Initialize the guard with a locked CacheEntry* and the kind of lock already set on the object.
-    cache_entry_guard(operation op, HTTPCacheTable::CacheEntry *entry) : d_op(op), d_entry(entry) {
-    }
-
-    ~cache_entry_guard() {
-        if (d_managed) {
-            if (d_op == operation::read)
-                d_entry->unlock_read_response();
-            else
-                d_entry->unlock_write_response();
-
-            if (d_delete_after_unlock)
-                delete d_entry;
-        }
-    }
-
-    /// @brief Release the guard on the CacheEntry. This is useful when the client will unlock the entry itself.
-    void release() { d_managed = false; }
-
-    /// @brief If true, delete the CacheEntry after unlocking it.
-    void delete_after() { d_delete_after_unlock = true; }
-};
-#endif
 
 } // namespace libdap
 #endif
