@@ -107,6 +107,37 @@ configure_file(
 install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/dap-config"
         DESTINATION bin)
 
+# libdap.pc.in is shared with the autotools build, which substitutes
+# TIRPC_LIBS and TIRPC_CFLAGS from PKG_CHECK_MODULES. Map the CMake values
+# onto those names so the CMake-generated libdap.pc carries tirpc too.
+string(STRIP "${TIRPC_PKG_LIBS}" TIRPC_LIBS)
+string(STRIP "${TIRPC_PKG_CFLAGS}" TIRPC_CFLAGS)
+
+# Same for the private (static-link) dependencies. As in conf/libdap.m4, name
+# libxml-2.0 in Requires.private only when pkg-config can resolve it, since an
+# unresolvable Requires.private entry makes pkg-config fail.
+string(STRIP "${XML2_PKG_LIBS}" xmlprivatelibs)
+set(xmlprivatereq "")
+find_package(PkgConfig QUIET)
+if(PKG_CONFIG_FOUND)
+    pkg_check_modules(LIBDAP_PC_LIBXML2 QUIET "libxml-2.0 >= 2.7.0")
+    if(LIBDAP_PC_LIBXML2_FOUND)
+        set(xmlprivatereq "libxml-2.0 >= 2.7.0")
+    endif()
+endif()
+set(PTHREAD_LIBS "${CMAKE_THREAD_LIBS_INIT}")
+
+# The remaining autotools names used by libdap.pc.in. libdir and includedir
+# match the hardcoded install() destinations below (lib, include).
+set(prefix "${CMAKE_INSTALL_PREFIX}")
+set(exec_prefix "\${prefix}")
+set(libdir "\${exec_prefix}/lib")
+set(includedir "\${prefix}/include")
+set(CC "${CMAKE_C_COMPILER}")
+set(CXX "${CMAKE_CXX_COMPILER}")
+set(PACKAGE "${PROJECT_NAME}")
+set(VERSION "${LIBDAP_VERSION}")
+
 configure_file(
         ${CMAKE_SOURCE_DIR}/libdap.pc.in
         ${CMAKE_BINARY_DIR}/libdap.pc
