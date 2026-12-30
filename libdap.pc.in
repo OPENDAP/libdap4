@@ -8,7 +8,7 @@ cppcompiler=@CXX@
 Name: @PACKAGE@
 Description: Common items for the OPeNDAP C++ implementation of the Data Access Protocol
 Version: @VERSION@
-Libs: -L${libdir} -ldap
-Libs.private:  @xmlprivatelibs@ @PTHREAD_LIBS@ @TIRPC_LIBS@
+Libs: -L${libdir} -ldap @TIRPC_LIBS@
+Libs.private:  @xmlprivatelibs@ @PTHREAD_LIBS@
 Requires.private: @xmlprivatereq@
 Cflags: -I${includedir}/libdap @TIRPC_CFLAGS@
